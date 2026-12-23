@@ -16,7 +16,7 @@ Read [AGENTS.md](AGENTS.md) for implementation rules and [CONTEXT.md](CONTEXT.md
 Install the command-line tools:
 
 ```sh
-brew install fastlane xcbeautify swiftlint
+brew install fastlane xcbeautify swiftlint gitleaks gh
 ```
 
 Run commands from the repository root.
@@ -36,6 +36,26 @@ If parallel simulator tests fail to launch, use one runner:
 ```sh
 SCAN_PARALLEL_TESTING=false SCAN_MAX_CONCURRENT_SIMULATORS=1 SCAN_XCARGS='-jobs 2' fastlane test
 ```
+
+### Merge gate
+
+The repository has no hosted CI. `scripts/gate` is the merge check, run on a Mac with Xcode:
+
+```sh
+scripts/gate              # run the checks, then record the commit status `gate` on HEAD
+scripts/gate --no-status  # run the checks only
+```
+
+It runs `swiftlint lint` (errors fail), a gitleaks secret scan of the commits after `origin/main`, and the unit and UI tests in the `qbremote` scheme on a new iPhone 17 Pro simulator with the newest installed iOS runtime.
+It deletes that simulator when it exits, keeps simulator signing on, and uses only the package versions in `Package.resolved`.
+To record a status, push the commit first.
+The gate records nothing and exits with status 1 when it cannot judge the commit: a dirty working tree, a missing tool, a failed fetch, a tool error, or a commit that is not on GitHub.
+Only one gate run tests at a time, and it waits while another `xcodebuild` or `fastlane` run is active on the same Mac.
+
+The gate does not run the visual tests.
+Their reference images were recorded on the iOS 26.5 runtime, so a comparison on another runtime does not show whether the interface changed.
+They also need an iPhone and an iPad simulator and the `America/New_York` time zone.
+Run `fastlane snapshot_tests` yourself for interface changes, as the table below requires.
 
 ### Visual tests
 
@@ -76,4 +96,5 @@ Review every changed reference image. Demo torrent names in test fixtures can re
 Describe the change, its reason, and the checks in the pull request.
 
 The maintainer can ask for changes before merge.
+A maintainer's pull request merges once the commit statuses `gate` and `agent-review` both pass on its head commit.
 Contributions use the repository's [MIT License](LICENSE).
