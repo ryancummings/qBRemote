@@ -6,13 +6,17 @@
 #                             commit status "gate" (the PR shows it beside the commit)
 #   scripts/gate --no-status  run the checks only
 #
-# Checks, in order: a clean working tree; SwiftLint (errors fail, warnings do not);
-# a gitleaks scan of the commits in origin/main..HEAD; then the unit and UI tests
-# in the qbremote scheme on a throwaway iPhone 17 Pro simulator, deleted on exit.
-# Simulator signing stays on. The visual snapshot tests are not part of the gate
-# (see CONTRIBUTING.md). Set QBREMOTE_GATE_UDID to use a simulator you own instead.
-# Push the commit first: the gate refuses to record a status on a commit that is
-# not on GitHub. It waits while another xcodebuild or fastlane runs (scripts/idle-check).
+# Checks, in order: SwiftLint (errors fail, warnings do not); a gitleaks scan of the
+# commits in origin/main..HEAD; then the unit and UI tests in the qbremote scheme on
+# a throwaway iPhone 17 Pro simulator, deleted on exit, with simulator signing on
+# and packages pinned to Package.resolved. The visual snapshot tests are not part
+# of the gate (see CONTRIBUTING.md). Set QBREMOTE_GATE_UDID to use your own simulator.
+#
+# The gate refuses, exits 1 and records nothing when it cannot judge the commit: a
+# dirty working tree, a missing tool, a failed fetch, a tool error, or (when
+# recording) a commit that is not on GitHub. Push the commit first.
+# One gate run tests at a time; it also waits while another xcodebuild or fastlane
+# run is active on this Mac (scripts/idle-check).
 set -uo pipefail
 
 # Work without a login shell profile (Homebrew tools on Apple silicon and Intel).
@@ -24,19 +28,34 @@ record=true
 case "${1:-}" in
   '') ;;
   --no-status) record=false ;;
-  *) sed -n '2,15p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,19p' "$0" >&2; exit 64 ;;
 esac
 
-sha=$(git rev-parse HEAD) || exit 1
+# refuse: the gate cannot judge this commit, so it exits without recording a status.
+refuse() { printf 'refusing (no status recorded): %s\n' "$1" >&2; exit 1; }
+
+tools=(git python3 xcrun xcodebuild swiftlint gitleaks)
+$record && tools+=(gh)
+for tool in "${tools[@]}"; do
+  command -v "$tool" > /dev/null || refuse "$tool is not installed"
+done
+
+sha=$(git rev-parse HEAD) || refuse "not a git checkout"
 slug=$(git remote get-url origin | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##')
 
-if $record && ! gh api "repos/$slug/commits/$sha" --silent 2>/dev/null; then
-  echo "refusing to record: ${sha:0:7} is not on GitHub ($slug), or gh is not signed in." >&2
-  echo "push the commit first, or run with --no-status." >&2
-  exit 1
+dirty=$(git status --porcelain)
+if [[ -n "$dirty" ]]; then
+  printf '%s\n' "$dirty" >&2
+  refuse "the working tree has uncommitted changes"
 fi
+if $record && ! gh api "repos/$slug/commits/$sha" --silent 2>/dev/null; then
+  refuse "${sha:0:7} is not on GitHub ($slug), or gh is not signed in; push it, or use --no-status"
+fi
+git fetch --quiet origin main || refuse "could not fetch origin/main for the secret scan"
 
 work=$(mktemp -d -t qbremote-gate)
+lock="/tmp/qbremote-gate.lock"
+locked=false
 udid="${QBREMOTE_GATE_UDID:-}"
 created=""
 cleanup() {
@@ -44,57 +63,80 @@ cleanup() {
     xcrun simctl shutdown "$created" 2>/dev/null
     xcrun simctl delete "$created"
   fi
+  $locked && rm -rf "$lock"
   rm -rf "$work/DerivedData"   # keep only the log
 }
 trap cleanup EXIT
-trap 'exit 130' INT   # a stopped run still deletes its simulator (the EXIT trap)
+trap 'exit 130' INT   # a stopped run still cleans up (the EXIT trap)
 trap 'exit 143' TERM
+
+# take_lock: one gate run from the idle check through xcodebuild. A lock whose
+# owner has exited is stale and is taken over.
+take_lock() {
+  local owner
+  until mkdir "$lock" 2> /dev/null; do
+    owner=$(cat "$lock/pid" 2> /dev/null)
+    if [[ -n "$owner" ]] && ! kill -0 "$owner" 2> /dev/null; then
+      echo "removing a stale gate lock (process $owner has exited)" >&2
+      rm -rf "$lock"
+      continue
+    fi
+    if [[ -z "$owner" ]] && [[ -n $(find "$lock" -maxdepth 0 -mmin +1 2> /dev/null) ]]; then
+      rm -rf "$lock"   # created but never claimed
+      continue
+    fi
+    echo "waiting for another gate run (process ${owner:-?})" >&2
+    sleep 15
+  done
+  locked=true
+  echo $$ > "$lock/pid"
+}
+
 state=failure
+description=""
 
-fail() { description="failed: $1"; }
+echo "== swiftlint"
+swiftlint lint --quiet
+case $? in
+  0) ;;
+  2) description="failed: SwiftLint errors" ;;
+  *) refuse "swiftlint did not run (tool error)" ;;
+esac
 
-dirty=$(git status --porcelain)
-if [[ -n "$dirty" ]]; then
-  printf '%s\n' "$dirty"
-  fail "uncommitted changes"
-fi
-
-if [[ -z "${description:-}" ]]; then
-  echo "== swiftlint"
-  if ! swiftlint lint --quiet; then
-    fail "SwiftLint errors"
-  fi
-fi
-
-if [[ -z "${description:-}" ]]; then
+if [[ -z "$description" ]]; then
   echo "== gitleaks origin/main..HEAD"
-  if ! git fetch --quiet origin main; then
-    fail "could not fetch origin/main for the secret scan"
-  elif ! gitleaks git --no-banner --redact --log-opts="origin/main..HEAD" .; then
-    fail "gitleaks found a possible secret"
-  fi
+  gitleaks git --no-banner --redact --exit-code 3 --log-opts="origin/main..HEAD" .
+  case $? in
+    0) ;;
+    3) description="failed: gitleaks found a possible secret" ;;
+    *) refuse "gitleaks did not run (tool error)" ;;
+  esac
 fi
 
-if [[ -z "${description:-}" ]]; then
-  scripts/idle-check --wait
+if [[ -z "$description" ]]; then
+  take_lock
+  scripts/idle-check --wait || refuse "scripts/idle-check failed"
   started=$SECONDS   # time the tests, not the wait
   if [[ -z "$udid" ]]; then
     runtime=$(xcrun simctl list runtimes -j | python3 -c '
 import json, sys
 ok = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]
       and any(d["name"] == "iPhone 17 Pro" for d in r.get("supportedDeviceTypes", []))]
-print(max(ok, key=lambda r: [int(p) for p in r["version"].split(".")])["identifier"])')
-    udid=$(xcrun simctl create "qbremote-Gate-$$" "iPhone 17 Pro" "$runtime") || exit 1
+print(max(ok, key=lambda r: [int(p) for p in r["version"].split(".")])["identifier"])') ||
+      refuse "no iOS runtime with an iPhone 17 Pro is installed"
+    udid=$(xcrun simctl create "qbremote-Gate-$$" "iPhone 17 Pro" "$runtime") ||
+      refuse "could not create a simulator"
     created=$udid
   fi
   echo "== qbremote unit and UI tests on $udid (log: $work/test.log)"
   # Parallel testing clones the simulator, and cloning a newly created one fails,
-  # so run the tests on the device itself.
+  # so run the tests on the device itself. An out-of-date Package.resolved fails
+  # instead of being rewritten.
   xcodebuild test -project qbremote.xcodeproj -scheme qbremote \
     -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$work/DerivedData" \
-    -parallel-testing-enabled NO > "$work/test.log" 2>&1
+    -onlyUsePackageVersionsFromResolvedFile -parallel-testing-enabled NO > "$work/test.log" 2>&1
   status=$?
-  grep -E "Test run with|Executed [0-9]+ tests?, with|\*\* TEST" "$work/test.log" | tail -4
+  grep -E "Test run with|Executed [0-9]+ tests?, with|\*\* TEST|resolved file" "$work/test.log" | tail -4
   unit=$(grep -Eo "Test run with [0-9]+ tests?" "$work/test.log" | tail -1 | grep -Eo "[0-9]+")
   ui=$(grep -Eo "Executed [0-9]+ tests?, with" "$work/test.log" | tail -1 | grep -Eo "[0-9]+")
   minutes=$(( (SECONDS - started + 59) / 60 ))
@@ -102,7 +144,7 @@ print(max(ok, key=lambda r: [int(p) for p in r["version"].split(".")])["identifi
     state=success
     description="lint, secret scan, ${unit:-?} unit and ${ui:-?} UI tests passed in ${minutes} min"
   else
-    fail "unit or UI tests (xcodebuild exit $status)"
+    description="failed: build or unit/UI tests (xcodebuild exit $status)"
   fi
 fi
 printf '%s: %s\n' "$state" "$description"

@@ -16,7 +16,7 @@ Read [AGENTS.md](AGENTS.md) for implementation rules and [CONTEXT.md](CONTEXT.md
 Install the command-line tools:
 
 ```sh
-brew install fastlane xcbeautify swiftlint
+brew install fastlane xcbeautify swiftlint gitleaks gh
 ```
 
 Run commands from the repository root.
@@ -46,10 +46,11 @@ scripts/gate              # run the checks, then record the commit status `gate`
 scripts/gate --no-status  # run the checks only
 ```
 
-It requires a clean working tree, then runs `swiftlint lint` (errors fail), a gitleaks secret scan of the commits after `origin/main`, and the unit and UI tests in the `qbremote` scheme on a new iPhone 17 Pro simulator with the newest installed iOS runtime.
-It deletes that simulator when it exits and keeps simulator signing on.
-To record a status, push the commit first. The gate refuses to record on a commit that is not on GitHub.
-It waits while another `xcodebuild` or `fastlane` run is active on the same Mac.
+It runs `swiftlint lint` (errors fail), a gitleaks secret scan of the commits after `origin/main`, and the unit and UI tests in the `qbremote` scheme on a new iPhone 17 Pro simulator with the newest installed iOS runtime.
+It deletes that simulator when it exits, keeps simulator signing on, and uses only the package versions in `Package.resolved`.
+To record a status, push the commit first.
+The gate records nothing and exits with status 1 when it cannot judge the commit: a dirty working tree, a missing tool, a failed fetch, a tool error, or a commit that is not on GitHub.
+Only one gate run tests at a time, and it waits while another `xcodebuild` or `fastlane` run is active on the same Mac.
 
 The gate does not run the visual tests.
 Their reference images were recorded on the iOS 26.5 runtime, so a comparison on another runtime does not show whether the interface changed.
