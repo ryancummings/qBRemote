@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# The local merge gate. This repository has no hosted CI, so a maintainer's pull
+# request merges only after this has passed on its head commit:
+#
+#   scripts/gate              run the checks and record the result on HEAD as the
+#                             commit status "gate" (the PR shows it beside the commit)
+#   scripts/gate --no-status  run the checks only
+#
+# Checks, in order: a clean working tree; SwiftLint (errors fail, warnings do not);
+# a gitleaks scan of the commits in origin/main..HEAD; then the unit and UI tests
+# in the qbremote scheme on a throwaway iPhone 17 Pro simulator, deleted on exit.
+# Simulator signing stays on. The visual snapshot tests are not part of the gate
+# (see CONTRIBUTING.md). Set QBREMOTE_GATE_UDID to use a simulator you own instead.
+# Push the commit first: the gate refuses to record a status on a commit that is
+# not on GitHub. It waits while another xcodebuild or fastlane runs (scripts/idle-check).
+set -uo pipefail
+
+# Work without a login shell profile (Homebrew tools on Apple silicon and Intel).
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+export LANG="${LANG:-en_US.UTF-8}"
+
+cd "$(dirname "$0")/.." || exit 1
+record=true
+case "${1:-}" in
+  '') ;;
+  --no-status) record=false ;;
+  *) sed -n '2,15p' "$0" >&2; exit 64 ;;
+esac
+
+sha=$(git rev-parse HEAD) || exit 1
+slug=$(git remote get-url origin | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##')
+
+if $record && ! gh api "repos/$slug/commits/$sha" --silent 2>/dev/null; then
+  echo "refusing to record: ${sha:0:7} is not on GitHub ($slug), or gh is not signed in." >&2
+  echo "push the commit first, or run with --no-status." >&2
+  exit 1
+fi
+
+work=$(mktemp -d -t qbremote-gate)
+udid="${QBREMOTE_GATE_UDID:-}"
+created=""
+cleanup() {
+  if [[ -n "$created" ]]; then
+    xcrun simctl shutdown "$created" 2>/dev/null
+    xcrun simctl delete "$created"
+  fi
+  rm -rf "$work/DerivedData"   # keep only the log
+}
+trap cleanup EXIT
+trap 'exit 130' INT   # a stopped run still deletes its simulator (the EXIT trap)
+trap 'exit 143' TERM
+state=failure
+
+fail() { description="failed: $1"; }
+
+dirty=$(git status --porcelain)
+if [[ -n "$dirty" ]]; then
+  printf '%s\n' "$dirty"
+  fail "uncommitted changes"
+fi
+
+if [[ -z "${description:-}" ]]; then
+  echo "== swiftlint"
+  if ! swiftlint lint --quiet; then
+    fail "SwiftLint errors"
+  fi
+fi
+
+if [[ -z "${description:-}" ]]; then
+  echo "== gitleaks origin/main..HEAD"
+  if ! git fetch --quiet origin main; then
+    fail "could not fetch origin/main for the secret scan"
+  elif ! gitleaks git --no-banner --redact --log-opts="origin/main..HEAD" .; then
+    fail "gitleaks found a possible secret"
+  fi
+fi
+
+if [[ -z "${description:-}" ]]; then
+  scripts/idle-check --wait
+  started=$SECONDS   # time the tests, not the wait
+  if [[ -z "$udid" ]]; then
+    runtime=$(xcrun simctl list runtimes -j | python3 -c '
+import json, sys
+ok = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]
+      and any(d["name"] == "iPhone 17 Pro" for d in r.get("supportedDeviceTypes", []))]
+print(max(ok, key=lambda r: [int(p) for p in r["version"].split(".")])["identifier"])')
+    udid=$(xcrun simctl create "qbremote-Gate-$$" "iPhone 17 Pro" "$runtime") || exit 1
+    created=$udid
+  fi
+  echo "== qbremote unit and UI tests on $udid (log: $work/test.log)"
+  # Parallel testing clones the simulator, and cloning a newly created one fails,
+  # so run the tests on the device itself.
+  xcodebuild test -project qbremote.xcodeproj -scheme qbremote \
+    -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$work/DerivedData" \
+    -parallel-testing-enabled NO > "$work/test.log" 2>&1
+  status=$?
+  grep -E "Test run with|Executed [0-9]+ tests?, with|\*\* TEST" "$work/test.log" | tail -4
+  unit=$(grep -Eo "Test run with [0-9]+ tests?" "$work/test.log" | tail -1 | grep -Eo "[0-9]+")
+  ui=$(grep -Eo "Executed [0-9]+ tests?, with" "$work/test.log" | tail -1 | grep -Eo "[0-9]+")
+  minutes=$(( (SECONDS - started + 59) / 60 ))
+  if [[ $status -eq 0 ]]; then
+    state=success
+    description="lint, secret scan, ${unit:-?} unit and ${ui:-?} UI tests passed in ${minutes} min"
+  else
+    fail "unit or UI tests (xcodebuild exit $status)"
+  fi
+fi
+printf '%s: %s\n' "$state" "$description"
+
+if $record; then
+  if gh api -X POST "repos/$slug/statuses/$sha" -f state="$state" -f context=gate \
+    -f description="${description:0:140}" > /dev/null; then
+    echo "recorded as the commit status \"gate\" on ${sha:0:7}"
+  else
+    echo 'could not record the commit status (is gh signed in?)' >&2
+    exit 1
+  fi
+fi
+[[ $state == success ]]

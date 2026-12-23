@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Refuses to start a heavy Apple build while another one runs on this Mac.
+# Two xcodebuild or fastlane runs at once slow each other and can fail
+# simulator launches, so the gate builds one thing at a time.
+#
+#   scripts/idle-check          exit 0 if no other xcodebuild or fastlane runs, else
+#                               print them and exit 75
+#   scripts/idle-check --wait   poll every 30 s until none runs, then exit 0
+#
+# scripts/gate calls it first.
+set -uo pipefail
+
+busy() {
+  # Match the programs themselves, not shells whose command text mentions them.
+  ps -axo pid=,args= | awk -v self=$$ '
+    $1 == self { next }
+    { n = split($2, p, "/"); name = p[n] }
+    name == "xcodebuild" || name == "fastlane" || (name ~ /^ruby/ && $0 ~ /bin\/fastlane( |$)/) {
+      print substr($0, 1, 160)
+    }'
+}
+
+case "${1:-}" in
+  '') wait=false ;;
+  --wait) wait=true ;;
+  *) sed -n '2,10p' "$0" >&2; exit 64 ;;
+esac
+
+while :; do
+  running=$(busy)
+  [[ -z "$running" ]] && exit 0
+  if ! $wait; then
+    echo "another Apple build is running; wait for it, or run with --wait:" >&2
+    printf '%s\n' "$running" >&2
+    exit 75
+  fi
+  echo "waiting for: $(printf '%s\n' "$running" | head -1)" >&2
+  sleep 30
+done

@@ -68,6 +68,8 @@ Keep these compatibility behaviors:
 
 Follow [Contributing](CONTRIBUTING.md#tests) for commands, simulator requirements, signing, and reference-image updates.
 Run `fastlane test` after service or view-model changes.
+Run `scripts/gate` on the pushed head of a pull request. It records the commit status `gate`; see [Merge gate](CONTRIBUTING.md#merge-gate). It does not run the visual tests.
+A maintainer's pull request merges once the `gate` and `agent-review` commit statuses pass.
 UI tests use `-isUITest YES` and usually `-isDemoMode YES` for fixed demo data.
 
 Test the real network service with fixed transport responses.
