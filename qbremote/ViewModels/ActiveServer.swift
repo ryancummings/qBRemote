@@ -29,9 +29,9 @@ final class ActiveServer {
     private(set) var pendingHashes: Set<String> = []
     /// The last failed torrent action. A successful refresh does not clear it.
     private(set) var actionError: String?
+    private var actionErrorHash: String?
 
     var connectionStatus: ConnectionStatus {
-        if let fixtureStatus { return fixtureStatus }
         if let serverSession { return serverSession.connectionStatus }
         return error.map(ConnectionStatus.error) ?? .connecting
     }
@@ -47,8 +47,9 @@ final class ActiveServer {
     /// Lets automatic refreshes try a rejected login once more. A retry or an app reopen sets it.
     /// Without it, polling waits, because repeated bad logins can make qBittorrent ban the IP address.
     private var mayRetryLogin = false
-    /// Static demo and snapshot data can provide a status without a running session.
-    private var fixtureStatus: ConnectionStatus?
+    /// The last refresh stayed forbidden after a good login. Polling then waits like after a
+    /// rejected login, because each poll would send the password again.
+    private var isRefreshForbidden = false
 
     init(sessionFactory: QBServerSessionFactory = QBServerSessionFactory()) {
         self.sessionFactory = sessionFactory
@@ -75,7 +76,7 @@ final class ActiveServer {
     }
 
     /// Follows a profile, or nothing. Repeated calls for an unchanged profile do nothing.
-    /// - Parameter pollsAutomatically: `false` leaves refreshes to the caller, for fixed data.
+    /// - Parameter pollsAutomatically: `false` leaves refreshes to the caller, for tests.
     func follow(_ profile: ServerProfile?, pollsAutomatically: Bool = true) {
         guard profile?.id != profileID || profile?.lastUpdated != followedRevision else { return }
 
@@ -87,8 +88,8 @@ final class ActiveServer {
         name = profile?.displayName ?? ""
         url = profile?.baseURL?.absoluteString ?? ""
         serverSession = nil
-        fixtureStatus = nil
         mayRetryLogin = false
+        isRefreshForbidden = false
         browsing.torrents = []
         stats = nil
         lastUpdated = nil
@@ -105,15 +106,6 @@ final class ActiveServer {
         } catch {
             self.error = error.localizedDescription
         }
-    }
-
-    /// Shows fixed data for the followed server.
-    func showFixture(torrents: [Torrent], stats: GlobalStats?, status: ConnectionStatus) {
-        browsing.torrents = torrents
-        self.stats = stats
-        fixtureStatus = status
-        if case .error(let message) = status { error = message } else { error = nil }
-        isLoading = false
     }
 
     // MARK: - Polling
@@ -161,44 +153,54 @@ final class ActiveServer {
 
     // MARK: - Refresh
 
-    /// Refreshes, unless the server rejected the login and nobody asked for a retry.
+    /// Refreshes, unless the server refused the last login or refresh and nobody asked for a retry.
     func refreshAutomatically() async {
         guard let session = serverSession else { return }
-        if session.isLoginRejected, !mayRetryLogin {
+        if session.isLoginRejected || isRefreshForbidden, !mayRetryLogin {
             // The rejection can come from another workflow, such as an edit sheet.
             if error == nil, case .error(let message) = session.connectionStatus { error = message }
             return
         }
-        let rejections = session.loginRejections
-        await refresh()
+        let isJudged = await refresh()
         // After a network failure the server has not judged the login yet, so the retry stays open.
-        if serverSession === session, !session.isLoginRejected || session.loginRejections > rejections {
-            mayRetryLogin = false
-        }
+        if isJudged, serverSession === session { mayRetryLogin = false }
     }
 
     /// Refreshes now, even after a rejected login. Use this for a request from the user.
-    func refresh() async {
-        guard let session = serverSession else { return }
+    /// - Returns: Whether the server accepted or refused the login.
+    @discardableResult
+    func refresh() async -> Bool {
+        guard let session = serverSession else { return false }
         isLoading = lastUpdated == nil
         defer { if serverSession === session { isLoading = false } }
         do {
             // One after the other, so that a rejected login ends the refresh. Started together, the
             // second operation could log in again with the same rejected password.
             let fetchedTorrents = try await session.run(.torrents(filter: .all))
-            guard serverSession === session else { return }
+            guard serverSession === session else { return false }
             let fetchedStats = try await session.run(.globalStats)
             try Task.checkCancellation()
-            guard serverSession === session else { return }
+            guard serverSession === session else { return false }
             browsing.torrents = fetchedTorrents
             stats = fetchedStats
             error = nil
             lastUpdated = .now
+            isRefreshForbidden = false
+            return true
         } catch is CancellationError {
-            return
+            return false
         } catch {
-            guard serverSession === session else { return }
+            guard serverSession === session else { return false }
             self.error = error.localizedDescription
+            switch error as? QBError {
+            case .unauthorized, .forbidden:
+                isRefreshForbidden = true
+                return true
+            case .loginFailed:
+                return true
+            default:
+                return false
+            }
         }
     }
 
@@ -217,6 +219,7 @@ final class ActiveServer {
             } catch {
                 // After a rejected login, `error` already explains why the list stopped.
                 guard serverSession === session, session?.isLoginRejected != true else { return }
+                actionErrorHash = torrent.hash
                 actionError = "Could not \(action.verb) \"\(torrent.name)\". \(error.localizedDescription)"
             }
         }
@@ -227,7 +230,7 @@ final class ActiveServer {
     func perform(_ action: TorrentAction, on hash: String, in session: QBServerSession?) async throws {
         guard let session else { throw TorrentActionError.noServer }
         guard session === serverSession else { throw TorrentActionError.serverChanged }
-        actionError = nil
+        if actionErrorHash == hash { dismissActionError() }
         pendingHashes.insert(hash)
         // After a failure too, because the server may have applied part of the action.
         defer { refreshPending(hash, in: session) }
@@ -247,6 +250,7 @@ final class ActiveServer {
 
     func dismissActionError() {
         actionError = nil
+        actionErrorHash = nil
     }
 }
 

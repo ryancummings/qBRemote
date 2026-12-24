@@ -18,10 +18,6 @@ struct RootView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var activeServer = ActiveServer()
-    /// Kept in state, so that a view update does not look like a server change.
-    @State private var demoProfile = ServerProfile(
-        name: "Demo", host: "demo.local", port: 8080, username: "demo", isActive: true
-    )
     @State private var selectedTab: Tab = .torrents
     @State private var showAddServer = false
     @State private var showSettings = false
@@ -47,10 +43,7 @@ struct RootView: View {
     }
 
     var activeProfile: ServerProfile? {
-        if isDemoMode {
-            return demoProfile
-        }
-        return ActiveServer.profile(in: profiles)
+        ActiveServer.profile(in: isDemoMode ? DemoServer.profiles : profiles)
     }
 
     var body: some View {
@@ -62,22 +55,22 @@ struct RootView: View {
             }
         }
         .onChange(of: activeProfile?.id) { _, _ in
-            followActiveProfile()
+            activeServer.follow(activeProfile)
         }
         .onChange(of: activeProfile?.lastUpdated) { _, _ in
-            followActiveProfile()
+            activeServer.follow(activeProfile)
         }
         .onChange(of: isDemoMode) { _, newValue in
             if newValue {
                 showSettings = false
             }
-            followActiveProfile()
+            activeServer.follow(activeProfile)
         }
         .onChange(of: scenePhase) { _, phase in
             activeServer.scenePhaseChanged(to: phase)
         }
         .onAppear {
-            followActiveProfile()
+            activeServer.follow(activeProfile)
             
             let isUITest = ProcessInfo.processInfo.arguments.contains("-isUITest")
             if !isUITest && !isDemoMode {
@@ -181,25 +174,6 @@ struct RootView: View {
                 selectedTab: $selectedTab,
                 activeServer: activeServer,
                 showAddServer: $showAddServer
-            )
-        }
-    }
-
-    // MARK: - Connection
-
-    private func followActiveProfile() {
-        var showsFixture = isDemoMode
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-isUITest") { showsFixture = true }
-        #endif
-
-        let profile = activeProfile
-        activeServer.follow(profile, pollsAutomatically: !showsFixture)
-        if showsFixture, profile != nil {
-            activeServer.showFixture(
-                torrents: MockQBittorrentAPIService.sharedMockTorrents,
-                stats: GlobalStats(downloadSpeed: 3_000_000, uploadSpeed: 2_000_000, downloadedData: 10_000_000_000, uploadedData: 5_000_000_000),
-                status: .connected
             )
         }
     }

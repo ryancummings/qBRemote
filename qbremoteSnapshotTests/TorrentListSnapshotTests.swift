@@ -17,8 +17,8 @@ extension SnapshotSuite {
     struct TorrentListSnapshotTests {
 
         @Test("Torrent list — populated")
-        func torrentListPopulated() throws {
-            let activeServer = SnapshotFixtures.activeServer()
+        func torrentListPopulated() async {
+            let activeServer = await SnapshotFixtures.activeServer()
             assertScreenSnapshot(
                 NavigationStack { TorrentListView(activeServer: activeServer) }
                     .modelContainer(SnapshotFixtures.emptyContainer)
@@ -26,8 +26,8 @@ extension SnapshotSuite {
         }
 
         @Test("Torrent list — empty")
-        func torrentListEmpty() throws {
-            let activeServer = SnapshotFixtures.activeServer(torrents: [])
+        func torrentListEmpty() async {
+            let activeServer = await SnapshotFixtures.activeServer(torrents: [])
             assertScreenSnapshot(
                 NavigationStack { TorrentListView(activeServer: activeServer) }
                     .modelContainer(SnapshotFixtures.emptyContainer),
@@ -36,10 +36,9 @@ extension SnapshotSuite {
         }
 
         @Test("Torrent list — connection error")
-        func torrentListConnectionError() throws {
+        func torrentListConnectionError() async {
             let message = "Could not connect to the server. Please check the address and your network."
-            // Disconnected: no live transfer stats.
-            let activeServer = SnapshotFixtures.activeServer(torrents: [], stats: nil, status: .error(message))
+            let activeServer = await SnapshotFixtures.activeServer(error: SnapshotError(errorDescription: message))
             assertScreenSnapshot(
                 NavigationStack { TorrentListView(activeServer: activeServer) }
                     .modelContainer(SnapshotFixtures.emptyContainer),
@@ -47,4 +46,8 @@ extension SnapshotSuite {
             )
         }
     }
+}
+
+private struct SnapshotError: LocalizedError {
+    let errorDescription: String?
 }

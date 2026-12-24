@@ -153,17 +153,18 @@ enum SnapshotFixtures {
 
     // MARK: - View Models
 
-    /// An active server that shows a connected, fully loaded state. It does not
-    /// poll, so nothing refreshes or changes during the snapshot.
+    /// An active server after one refresh. It does not poll, so nothing changes during
+    /// the snapshot.
+    /// - Parameter error: Makes that refresh fail, so there are no torrents or stats.
     @MainActor
-    static func activeServer(
-        torrents: [Torrent]? = nil,
-        stats: GlobalStats? = Self.stats(),
-        status: ConnectionStatus = .connected
-    ) -> ActiveServer {
-        let activeServer = ActiveServer(sessionFactory: sessionFactory)
+    static func activeServer(torrents: [Torrent]? = nil, error: (any Error)? = nil) async -> ActiveServer {
+        let service = MockQBittorrentAPIService(simulate: false)
+        service.mockTorrents = torrents ?? Self.torrents()
+        service.mockGlobalStats = stats()
+        service.requestError = error
+        let activeServer = ActiveServer(sessionFactory: QBServerSessionFactory(makeService: { _, _ in service }))
         activeServer.follow(serverProfiles().first, pollsAutomatically: false)
-        activeServer.showFixture(torrents: torrents ?? Self.torrents(), stats: stats, status: status)
+        await activeServer.refresh()
         return activeServer
     }
 

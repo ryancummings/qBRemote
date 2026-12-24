@@ -10,9 +10,10 @@ The project uses Swift 6 concurrency checks. The build sets `SWIFT_DEFAULT_ACTOR
 
 Start with these files:
 
-- `qbremote/Views/RootView.swift` chooses screens, handles incoming URLs, connects demo data, and starts or stops repeated refreshes.
+- `qbremote/Views/RootView.swift` chooses screens, handles incoming URLs, and tells `ActiveServer` which profile to follow.
 - `qbremote/Services/QBServerSession.swift` defines the allowed `QBOperation` values and owns login recovery and connection status.
 - `qbremote/Services/QBServerSessionFactory.swift` creates a session for each profile and tests unsaved connection values.
+- `qbremote/Services/DemoServer.swift` holds the sample servers and the one demo service for Demo Mode and UI tests.
 - `qbremote/Services/QBittorrentAPIService.swift` builds requests, decodes responses, and defines `QBError`. `QBittorrentTransport.swift` sends requests.
 - `qbremote/ViewModels/ActiveServer.swift` follows the active server profile. It owns the profile choice, polling, retries, connection status, and torrent actions. Polling means fetching updates at regular intervals.
 - `qbremote/ViewModels/TorrentAction.swift` lists every change to a torrent and its API operations. `ActiveServer.perform` runs them, and `TorrentEditor.swift` runs the edit sheets.

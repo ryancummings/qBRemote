@@ -29,13 +29,17 @@ final class TorrentEditor {
         suggestions = await load(session)
     }
 
-    func submit(_ action: TorrentAction) async {
+    /// Returns whether the server accepted the action.
+    @discardableResult
+    func submit(_ action: TorrentAction) async -> Bool {
         state = .submitting
         do {
             try await activeServer.perform(action, on: torrentHash, in: session)
             state = .success
+            return true
         } catch {
             state = .failure(error.localizedDescription)
+            return false
         }
     }
 }

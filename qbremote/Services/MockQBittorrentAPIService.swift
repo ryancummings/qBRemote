@@ -6,9 +6,9 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
     var baseURL: URL = URL(string: "http://localhost:8080")!
     
     var shouldFailLogin = false
-    var shouldFailRequests = false
+    var requestError: (any Error)?
     
-    static var sharedMockTorrents: [Torrent] = Torrent.mockData()
+    var mockTorrents: [Torrent] = Torrent.mockData()
     var mockGlobalStats = GlobalStats(downloadSpeed: 3_000_000, uploadSpeed: 2_000_000, downloadedData: 10_000_000_000, uploadedData: 5_000_000_000)
     var mockCategories: [String: QBittorrentAPIService.TorrentCategory] = [
         "Movies": QBittorrentAPIService.TorrentCategory(name: "Movies", savePath: "/downloads/movies"),
@@ -17,54 +17,42 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
     ]
     var mockTags: [String] = ["linux", "ubuntu", "debian", "arch", "pi", "4k", "creative commons"]
     
-    private var simulationTask: Task<Void, Never>?
-    
-    /// - Parameter simulate: When `true` (default), a 1-second tick randomly fluctuates
-    ///   speeds/progress for demo realism. Snapshot tests pass `false` so rendered
-    ///   output is pixel-deterministic.
+    private let simulate: Bool
+    /// When the numbers last moved. Tests set it back to pass time.
+    var lastTick = Date.now
+
+    /// - Parameter simulate: When `true` (default), each read first moves speeds and progress
+    ///   forward by the seconds since the last read. Tests pass `false` for fixed output.
     init(simulate: Bool = true) {
-        if simulate {
-            startSimulation()
-        }
+        self.simulate = simulate
     }
-    
-    deinit {
-        simulationTask?.cancel()
+
+    private func advance() {
+        guard simulate else { return }
+        let ticks = Int(Date.now.timeIntervalSince(lastTick))
+        guard ticks > 0 else { return }
+        lastTick = .now
+        // A long time in the background must not finish every download.
+        for _ in 0..<min(ticks, 60) { simulateTick() }
     }
-    
-    private func startSimulation() {
-        simulationTask = Task {
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(nanoseconds: 1_000_000_000) // 1 second
-                    simulateTick()
-                } catch {
-                    break
-                }
-            }
-        }
-    }
-    
+
     private func simulateTick() {
         var totalDL = 0
         var totalUP = 0
         
-        for i in 0..<Self.sharedMockTorrents.count {
-            var torrent = Self.sharedMockTorrents[i]
-            
-            // Random fluctuation for realism
-            let randomFluctuation = Double.random(in: 0.8...1.2)
+        for i in 0..<mockTorrents.count {
+            var torrent = mockTorrents[i]
             
             if torrent.state == .downloading {
                 if torrent.downloadSpeed == 0 {
                     torrent.downloadSpeed = Int(Double.random(in: 500_000...2_000_000))
                 }
                 
-                torrent.downloadSpeed = Int(Double(torrent.downloadSpeed) * randomFluctuation)
-                
-                // Add downloaded bytes
+                torrent.downloadSpeed = Self.fluctuate(torrent.downloadSpeed, in: 300_000...6_000_000)
+
+                // Add downloaded bytes. The sample torrents start with only their progress set.
                 let bytesDownloaded = torrent.downloadSpeed
-                torrent.completed += bytesDownloaded
+                torrent.completed = max(torrent.completed, Int(torrent.progress * Double(torrent.size))) + bytesDownloaded
                 torrent.downloaded += bytesDownloaded
                 
                 // Update progress
@@ -93,7 +81,7 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
                     torrent.uploadSpeed = Int(Double.random(in: 50_000...300_000))
                 }
                 
-                torrent.uploadSpeed = Int(Double(torrent.uploadSpeed) * randomFluctuation)
+                torrent.uploadSpeed = Self.fluctuate(torrent.uploadSpeed, in: 50_000...2_000_000)
                 
                 let bytesUploaded = torrent.uploadSpeed
                 torrent.uploaded += bytesUploaded
@@ -111,7 +99,7 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
             totalDL += torrent.downloadSpeed
             totalUP += torrent.uploadSpeed
             
-            Self.sharedMockTorrents[i] = torrent
+            mockTorrents[i] = torrent
         }
         
         mockGlobalStats = GlobalStats(
@@ -122,6 +110,12 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
         )
     }
     
+    /// Varies a speed, and keeps it in a realistic range over time.
+    private static func fluctuate(_ speed: Int, in range: ClosedRange<Int>) -> Int {
+        let varied = Int(Double(speed) * Double.random(in: 0.8...1.2))
+        return min(max(varied, range.lowerBound), range.upperBound)
+    }
+
     func setSessionCookie(_ cookie: String?) {}
     
     func login(username: String, password: String) async throws -> String {
@@ -134,16 +128,18 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
     func logout() async throws {}
     
     func getTorrents(filter: TorrentFilter) async throws -> [Torrent] {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
+        if let requestError { throw requestError }
+        advance()
         switch filter {
-        case .all: return Self.sharedMockTorrents
-        case .active: return Self.sharedMockTorrents.filter { $0.uploadSpeed > 0 || $0.downloadSpeed > 0 }
-        default: return Self.sharedMockTorrents.filter { $0.state.filter == filter }
+        case .all: return mockTorrents
+        case .active: return mockTorrents.filter { $0.uploadSpeed > 0 || $0.downloadSpeed > 0 }
+        default: return mockTorrents.filter { $0.state.filter == filter }
         }
     }
     
     func getGlobalStats() async throws -> GlobalStats {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
+        if let requestError { throw requestError }
+        advance()
         return mockGlobalStats
     }
     
@@ -152,7 +148,7 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
     }
     
     func getTorrentCategories() async throws -> [String: QBittorrentAPIService.TorrentCategory] {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
+        if let requestError { throw requestError }
         return mockCategories
     }
     
@@ -167,12 +163,12 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
     )
     
     func getPreferences() async throws -> ServerPreferences {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
+        if let requestError { throw requestError }
         return mockPreferences
     }
     
     func setPreferences(_ preferences: ServerPreferences) async throws {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
+        if let requestError { throw requestError }
         // For the mock, just merge the updated values
         if let lp = preferences.listen_port { mockPreferences.listen_port = lp }
         if let upnp = preferences.upnp { mockPreferences.upnp = upnp }
@@ -183,7 +179,7 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
     }
     
     func addTorrentByURL(_ magnetOrURL: String, savePath: String) async throws {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
+        if let requestError { throw requestError }
         let newTorrent = Torrent(
             hash: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
             name: URL(string: magnetOrURL)?.lastPathComponent ?? "New Torrent from URL",
@@ -195,11 +191,11 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
             category: "",
             eta: 3600
         )
-        Self.sharedMockTorrents.append(newTorrent)
+        mockTorrents.append(newTorrent)
     }
     
     func addTorrentByData(_ data: Data, filename: String, savePath: String) async throws {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
+        if let requestError { throw requestError }
         let newTorrent = Torrent(
             hash: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
             name: filename.isEmpty ? "Uploaded Torrent" : filename,
@@ -211,59 +207,59 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
             category: "",
             eta: 3600
         )
-        Self.sharedMockTorrents.append(newTorrent)
+        mockTorrents.append(newTorrent)
     }
     
     func pauseTorrents(hashes: [String]) async throws {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
-        for i in 0..<Self.sharedMockTorrents.count {
-            if hashes.contains(Self.sharedMockTorrents[i].hash) {
-                if Self.sharedMockTorrents[i].progress >= 1.0 {
-                    Self.sharedMockTorrents[i].state = .pausedUP
+        if let requestError { throw requestError }
+        for i in 0..<mockTorrents.count {
+            if hashes.contains(mockTorrents[i].hash) {
+                if mockTorrents[i].progress >= 1.0 {
+                    mockTorrents[i].state = .pausedUP
                 } else {
-                    Self.sharedMockTorrents[i].state = .pausedDL
+                    mockTorrents[i].state = .pausedDL
                 }
-                Self.sharedMockTorrents[i].downloadSpeed = 0
-                Self.sharedMockTorrents[i].uploadSpeed = 0
-                Self.sharedMockTorrents[i].eta = 8640000
+                mockTorrents[i].downloadSpeed = 0
+                mockTorrents[i].uploadSpeed = 0
+                mockTorrents[i].eta = 8640000
             }
         }
     }
     
     func resumeTorrents(hashes: [String]) async throws {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
-        for i in 0..<Self.sharedMockTorrents.count {
-            if hashes.contains(Self.sharedMockTorrents[i].hash) {
-                if Self.sharedMockTorrents[i].progress >= 1.0 {
-                    Self.sharedMockTorrents[i].state = .uploading
-                    Self.sharedMockTorrents[i].uploadSpeed = Int(Double.random(in: 100_000...500_000))
+        if let requestError { throw requestError }
+        for i in 0..<mockTorrents.count {
+            if hashes.contains(mockTorrents[i].hash) {
+                if mockTorrents[i].progress >= 1.0 {
+                    mockTorrents[i].state = .uploading
+                    mockTorrents[i].uploadSpeed = Int(Double.random(in: 100_000...500_000))
                 } else {
-                    Self.sharedMockTorrents[i].state = .downloading
-                    Self.sharedMockTorrents[i].downloadSpeed = Int(Double.random(in: 500_000...2_000_000))
+                    mockTorrents[i].state = .downloading
+                    mockTorrents[i].downloadSpeed = Int(Double.random(in: 500_000...2_000_000))
                 }
             }
         }
     }
     
     func deleteTorrents(hashes: [String], deleteFiles: Bool) async throws {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
-        Self.sharedMockTorrents.removeAll { hashes.contains($0.hash) }
+        if let requestError { throw requestError }
+        mockTorrents.removeAll { hashes.contains($0.hash) }
     }
     
     func setTorrentLocation(hashes: [String], location: String) async throws {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
-        for i in 0..<Self.sharedMockTorrents.count {
-            if hashes.contains(Self.sharedMockTorrents[i].hash) {
-                Self.sharedMockTorrents[i].savePath = location
+        if let requestError { throw requestError }
+        for i in 0..<mockTorrents.count {
+            if hashes.contains(mockTorrents[i].hash) {
+                mockTorrents[i].savePath = location
             }
         }
     }
     
     func setTorrentCategory(hashes: [String], category: String) async throws {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
-        for i in 0..<Self.sharedMockTorrents.count {
-            if hashes.contains(Self.sharedMockTorrents[i].hash) {
-                Self.sharedMockTorrents[i].category = category
+        if let requestError { throw requestError }
+        for i in 0..<mockTorrents.count {
+            if hashes.contains(mockTorrents[i].hash) {
+                mockTorrents[i].category = category
             }
         }
         
@@ -273,15 +269,15 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
     }
     
     func getTorrentTags() async throws -> [String] {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
+        if let requestError { throw requestError }
         return mockTags
     }
     
     func addTorrentTags(hashes: [String], tags: [String]) async throws {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
-        for i in 0..<Self.sharedMockTorrents.count {
-            if hashes.contains(Self.sharedMockTorrents[i].hash) {
-                var currentTags = Self.sharedMockTorrents[i].tags.split(separator: ",").map(String.init)
+        if let requestError { throw requestError }
+        for i in 0..<mockTorrents.count {
+            if hashes.contains(mockTorrents[i].hash) {
+                var currentTags = mockTorrents[i].tags.split(separator: ",").map(String.init)
                 for tag in tags {
                     if !currentTags.contains(tag) {
                         currentTags.append(tag)
@@ -290,18 +286,18 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
                         mockTags.append(tag)
                     }
                 }
-                Self.sharedMockTorrents[i].tags = currentTags.joined(separator: ",")
+                mockTorrents[i].tags = currentTags.joined(separator: ",")
             }
         }
     }
     
     func removeTorrentTags(hashes: [String], tags: [String]) async throws {
-        if shouldFailRequests { throw QBError.requestFailed(500) }
-        for i in 0..<Self.sharedMockTorrents.count {
-            if hashes.contains(Self.sharedMockTorrents[i].hash) {
-                var currentTags = Self.sharedMockTorrents[i].tags.split(separator: ",").map(String.init)
+        if let requestError { throw requestError }
+        for i in 0..<mockTorrents.count {
+            if hashes.contains(mockTorrents[i].hash) {
+                var currentTags = mockTorrents[i].tags.split(separator: ",").map(String.init)
                 currentTags.removeAll { tags.contains($0) }
-                Self.sharedMockTorrents[i].tags = currentTags.joined(separator: ",")
+                mockTorrents[i].tags = currentTags.joined(separator: ",")
             }
         }
     }

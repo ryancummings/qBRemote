@@ -57,10 +57,12 @@ final class AddTorrentViewModel {
         savePathSuggestions = await TorrentSuggestions.savePaths(from: session)
     }
 
-    func submit() async {
+    /// Returns whether the server accepted the torrent.
+    @discardableResult
+    func submit() async -> Bool {
         guard let session else {
             submissionState = .failure("No active server connection.")
-            return
+            return false
         }
         submissionState = .submitting
         do {
@@ -70,13 +72,15 @@ final class AddTorrentViewModel {
             case .file:
                 guard let data = selectedFileData, let name = selectedFilename else {
                     submissionState = .failure("No file selected.")
-                    return
+                    return false
                 }
                 try await session.run(.addTorrentByData(data, filename: name, savePath: savePath))
             }
             submissionState = .success
+            return true
         } catch {
             submissionState = .failure(error.localizedDescription)
+            return false
         }
     }
 
