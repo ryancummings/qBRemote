@@ -29,7 +29,7 @@ record=true
 case "${1:-}" in
   '') ;;
   --no-status) record=false ;;
-  *) sed -n '2,21p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,20p' "$0" >&2; exit 64 ;;
 esac
 
 # One Apple build at a time across this Mac's sessions, where host-lock is installed.
