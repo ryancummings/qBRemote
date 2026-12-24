@@ -151,6 +151,54 @@ struct ActiveServerTests {
         #expect(server.connectionStatus == .connected)
     }
 
+    @Test("A retry that ends in a network failure keeps trying until the server answers")
+    func retryDuringOutage() async throws {
+        let transport = SessionTransport { _ in (403, "", [:]) }
+        let server = makeServer(transport)
+        server.follow(fastProfile())
+        try await eventually { server.serverSession?.isLoginRejected == true }
+        var attempts = 0
+        transport.handler = { request in
+            attempts += 1
+            if attempts <= 3 { throw URLError(.timedOut) }
+            return reply(to: request)
+        }
+        server.retry()
+        try await eventually { server.lastUpdated != nil }
+        #expect(server.error == nil)
+        #expect(server.serverSession?.isLoginRejected == false)
+    }
+
+    @Test("A login that another workflow finds rejected also stops polling")
+    func rejectedLoginInSheet() async throws {
+        let profile = ServerProfile(host: "localhost", pollingInterval: 0.2)
+        let credentials = MemorySessionCredentials()
+        credentials.cookies[profile.id] = "saved"
+        credentials.passwords[profile.id] = "wrong"
+        let transport = SessionTransport { request in reply(to: request) }
+        let server = makeServer(transport, credentials)
+        server.follow(profile)
+        try await eventually { server.lastUpdated != nil }
+        var logins = 0
+        transport.handler = { request in
+            guard request.url?.path == "/api/v2/auth/login" else { return (403, "", [:]) }
+            logins += 1
+            return (200, "Fails.", [:])
+        }
+        let move = MoveTorrentViewModel()
+        move.configure(session: try #require(server.serverSession), torrentHash: "hash", currentPath: "/old")
+        await move.submit()
+        #expect(logins == 1)
+        // The next poll shows the error without a request.
+        try await eventually { server.error != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(logins == 1)
+        await server.refreshAutomatically()
+        #expect(logins == 1)
+        server.retry()
+        try await eventually { logins == 2 }
+    }
+
     @Test("A manual refresh that gets through resumes polling after a rejected login")
     func manualRefreshResumes() async throws {
         let transport = SessionTransport { _ in (403, "", [:]) }

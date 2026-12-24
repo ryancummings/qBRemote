@@ -85,6 +85,26 @@ struct TorrentOrganizationSessionTests {
         #expect(session.connectionStatus == .connected)
     }
 
+    @Test("Suggestions log in once when the login is rejected")
+    func rejectedSuggestions() async throws {
+        let profile = ServerProfile(host: "localhost")
+        let credentials = MemorySessionCredentials()
+        credentials.passwords[profile.id] = "wrong"
+        let transport = SessionTransport { request in
+            request.url?.path == "/api/v2/auth/login" ? (200, "Fails.", [:]) : (403, "", [:])
+        }
+        let session = try QBServerSession(profile: profile, service: QBittorrentAPIService(
+            baseURL: #require(profile.baseURL), transport: transport
+        ), credentials: credentials)
+        let move = MoveTorrentViewModel()
+        move.configure(session: session, torrentHash: "hash", currentPath: "")
+        await move.loadSavePathSuggestions()
+        let add = AddTorrentViewModel()
+        add.configure(session: session)
+        await add.loadSavePathSuggestions()
+        #expect(transport.requests.filter { $0.url?.path == "/api/v2/auth/login" }.count == 1)
+    }
+
     @Test("Organization suggestions retain sorting, deduplication, and empty-error fallback")
     func suggestions() async throws {
         let profile = ServerProfile(host: "localhost")

@@ -18,6 +18,10 @@ struct RootView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var activeServer = ActiveServer()
+    /// Kept in state, so that a view update does not look like a server change.
+    @State private var demoProfile = ServerProfile(
+        name: "Demo", host: "demo.local", port: 8080, username: "demo", isActive: true
+    )
     @State private var selectedTab: Tab = .torrents
     @State private var showAddServer = false
     @State private var showSettings = false
@@ -44,7 +48,7 @@ struct RootView: View {
 
     var activeProfile: ServerProfile? {
         if isDemoMode {
-            return ServerProfile(name: "Demo", host: "demo.local", port: 8080, username: "demo", isActive: true)
+            return demoProfile
         }
         return ActiveServer.profile(in: profiles)
     }
@@ -99,7 +103,7 @@ struct RootView: View {
                     profiles: profiles,
                     onDismiss: {
                         incomingAction = nil
-                        Task { await activeServer.refresh() }
+                        Task { await activeServer.refreshAutomatically() }
                     }
                 )
             }

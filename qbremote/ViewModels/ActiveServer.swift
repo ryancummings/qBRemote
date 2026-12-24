@@ -42,9 +42,9 @@ final class ActiveServer {
     private var pollingTask: Task<Void, Never>?
     private var pollsAutomatically = true
     private var isAppActive = true
-    /// Set after a rejected login. Repeated bad logins can make qBittorrent ban the IP address,
-    /// so polling waits for a retry, an app reopen, or a profile change.
-    private var isWaitingForRetry = false
+    /// Lets automatic refreshes try a rejected login once more. A retry or an app reopen sets it.
+    /// Without it, polling waits, because repeated bad logins can make qBittorrent ban the IP address.
+    private var mayRetryLogin = false
     /// Static demo and snapshot data can provide a status without a running session.
     private var fixtureStatus: ConnectionStatus?
 
@@ -86,7 +86,7 @@ final class ActiveServer {
         url = profile?.baseURL?.absoluteString ?? ""
         serverSession = nil
         fixtureStatus = nil
-        isWaitingForRetry = false
+        mayRetryLogin = false
         browsing.torrents = []
         stats = nil
         lastUpdated = nil
@@ -117,7 +117,7 @@ final class ActiveServer {
 
     /// Refreshes now and resumes polling, including after a rejected login.
     func retry() {
-        isWaitingForRetry = false
+        mayRetryLogin = true
         startPolling()
     }
 
@@ -125,30 +125,27 @@ final class ActiveServer {
         switch phase {
         case .active:
             isAppActive = true
-            if !isWaitingForRetry { startPolling() }
+            startPolling()
         case .inactive:
             isAppActive = false
             stopPolling()
         case .background:
             isAppActive = false
             // Reopening the app counts as a retry.
-            isWaitingForRetry = false
+            mayRetryLogin = true
             stopPolling()
         @unknown default:
             break
         }
     }
 
-    private func startPolling(afterInterval: Bool = false) {
+    private func startPolling() {
         stopPolling()
         guard pollsAutomatically, isAppActive, serverSession != nil else { return }
         let interval = pollingInterval
         pollingTask = Task { [weak self] in
-            if afterInterval {
-                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
-            }
             while !Task.isCancelled {
-                await self?.refresh()
+                await self?.refreshAutomatically()
                 do { try await Task.sleep(for: .seconds(interval)) } catch { return }
             }
         }
@@ -161,6 +158,23 @@ final class ActiveServer {
 
     // MARK: - Refresh
 
+    /// Refreshes, unless the server rejected the login and nobody asked for a retry.
+    func refreshAutomatically() async {
+        guard let session = serverSession else { return }
+        if session.isLoginRejected, !mayRetryLogin {
+            // The rejection can come from another workflow, such as an edit sheet.
+            if error == nil, case .error(let message) = session.connectionStatus { error = message }
+            return
+        }
+        let rejections = session.loginRejections
+        await refresh()
+        // After a network failure the server has not judged the login yet, so the retry stays open.
+        if serverSession === session, !session.isLoginRejected || session.loginRejections > rejections {
+            mayRetryLogin = false
+        }
+    }
+
+    /// Refreshes now, even after a rejected login. Use this for a request from the user.
     func refresh() async {
         guard let session = serverSession else { return }
         isLoading = lastUpdated == nil
@@ -177,30 +191,12 @@ final class ActiveServer {
             stats = fetchedStats
             error = nil
             lastUpdated = .now
-            if isWaitingForRetry {
-                // A manual refresh got through, so the login works again.
-                isWaitingForRetry = false
-                startPolling(afterInterval: true)
-            }
         } catch is CancellationError {
             return
         } catch {
             guard serverSession === session else { return }
-            report(error)
+            self.error = error.localizedDescription
         }
-    }
-
-    /// Shows an error. After a rejected login, polling also waits for a retry.
-    private func report(_ error: any Error) {
-        self.error = error.localizedDescription
-        if Self.isLoginRejection(error) {
-            isWaitingForRetry = true
-            stopPolling()
-        }
-    }
-
-    private static func isLoginRejection(_ error: any Error) -> Bool {
-        (error as? QBError)?.isLoginRejection == true
     }
 
     // MARK: - Torrent Actions
@@ -233,11 +229,9 @@ final class ActiveServer {
             try await session.run(operation)
         } catch {
             guard serverSession === session else { return }
-            report(error)
-            // A refresh would log in again with the same rejected password.
-            if Self.isLoginRejection(error) { return }
+            self.error = error.localizedDescription
         }
         guard serverSession === session else { return }
-        await refresh()
+        await refreshAutomatically()
     }
 }

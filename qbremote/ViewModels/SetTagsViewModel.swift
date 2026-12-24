@@ -37,13 +37,9 @@ final class SetTagsViewModel {
     
     func loadTagSuggestions() async {
         guard let session else { return }
-        do {
-            let tags = try await session.run(.torrentTags)
-            self.tagSuggestions = tags.sorted(by: { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
-        } catch {
-            // Silently fail, just means no suggestions
-            self.tagSuggestions = []
-        }
+        // Without an answer there are no suggestions.
+        let tags = await session.runUnlessRejected(.torrentTags) ?? []
+        self.tagSuggestions = tags.sorted(by: { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
     }
     
     func addTag(_ tag: String) {

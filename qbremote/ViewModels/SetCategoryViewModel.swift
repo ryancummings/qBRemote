@@ -32,12 +32,12 @@ final class SetCategoryViewModel {
         
         var suggestions: Set<String> = []
         
-        async let categoriesTask = session.run(.torrentCategories)
-        async let torrentsTask = session.run(.torrents(filter: .all))
+        let categoriesTask = await session.runUnlessRejected(.torrentCategories)
+        let torrentsTask = await session.runUnlessRejected(.torrents(filter: .all))
         
-        let (categories, torrents) = await (
-            (try? categoriesTask) ?? [:],
-            (try? torrentsTask) ?? []
+        let (categories, torrents) = (
+            categoriesTask ?? [:],
+            torrentsTask ?? []
         )
         
         for key in categories.keys {

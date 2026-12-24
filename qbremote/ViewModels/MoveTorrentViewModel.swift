@@ -36,14 +36,14 @@ final class MoveTorrentViewModel {
         
         var suggestions: Set<String> = []
         
-        async let defaultPathTask = session.run(.defaultSavePath)
-        async let categoriesTask = session.run(.torrentCategories)
-        async let torrentsTask = session.run(.torrents(filter: .all))
+        let defaultPathTask = await session.runUnlessRejected(.defaultSavePath)
+        let categoriesTask = await session.runUnlessRejected(.torrentCategories)
+        let torrentsTask = await session.runUnlessRejected(.torrents(filter: .all))
         
-        let (defaultPath, categories, torrents) = await (
-            (try? defaultPathTask) ?? "",
-            (try? categoriesTask) ?? [:],
-            (try? torrentsTask) ?? []
+        let (defaultPath, categories, torrents) = (
+            defaultPathTask ?? "",
+            categoriesTask ?? [:],
+            torrentsTask ?? []
         )
         
         if !defaultPath.isEmpty {

@@ -115,12 +115,17 @@ private final class KeychainSessionCredentials: QBSessionCredentials {
 
 /// Authenticated access to one saved profile. Scheduling belongs to the workflow.
 ///
-/// Credentials are stored under the profile's ID. After an edit of the address or username, or a
-/// deletion, an older session no longer reads or writes them. Otherwise it could send the new
-/// password to the old host.
+/// Credentials are stored under the profile's ID. After an edit of the address, username, or
+/// certificate rule, or a deletion, an older session no longer reads or writes them. Otherwise it
+/// could send the new password to the old host.
 @Observable
 final class QBServerSession {
     private(set) var connectionStatus: ConnectionStatus = .connecting
+    /// Whether the server refused the credentials and no request has succeeded since.
+    /// Automatic work must then wait, because repeated bad logins can get the IP address banned.
+    private(set) var isLoginRejected = false
+    /// Counts rejections, so that a workflow can tell whether its own attempt was rejected.
+    private(set) var loginRejections = 0
 
     private let profileID: UUID
     private let username: String
@@ -140,11 +145,13 @@ final class QBServerSession {
         guard profile.baseURL != nil else { throw QBError.invalidURL }
         self.profileID = profile.id
         self.username = profile.username
-        let (baseURL, username, wasSaved) = (profile.baseURL, profile.username, profile.modelContext != nil)
+        let (baseURL, username) = (profile.baseURL, profile.username)
+        let (allowUntrustedSSL, wasSaved) = (profile.allowUntrustedSSL, profile.modelContext != nil)
         self.isCurrent = {
             // Reading the fields of a deleted model is an error.
             if profile.isDeleted || (wasSaved && profile.modelContext == nil) { return false }
             return profile.baseURL == baseURL && profile.username == username
+                && profile.allowUntrustedSSL == allowUntrustedSSL
         }
         self.service = service
         self.credentials = credentials ?? KeychainSessionCredentials()
@@ -184,7 +191,10 @@ final class QBServerSession {
                 result = try await operation.execute(service)
             }
             try Task.checkCancellation()
-            if revision == failureRevision { connectionStatus = .connected }
+            if revision == failureRevision {
+                connectionStatus = .connected
+                isLoginRejected = false
+            }
             return result
         } catch {
             if Self.isCancellation(error) || Task.isCancelled { throw CancellationError() }
@@ -194,9 +204,22 @@ final class QBServerSession {
             if Self.failsConnection(error) {
                 failureRevision += 1
                 connectionStatus = .error(error.localizedDescription)
+                // Only a success clears this. A network failure says nothing about the login.
+                if (error as? QBError)?.isLoginRejection ?? false {
+                    isLoginRejected = true
+                    loginRejections += 1
+                }
             }
             throw error
         }
+    }
+
+    /// Runs an operation that the user did not ask for, such as loading suggestions. It returns
+    /// `nil` after a failure, and sends nothing while the login is rejected. Run such operations
+    /// one after the other, so that a rejection stops the rest.
+    func runUnlessRejected<Value>(_ operation: QBOperation<Value>) async -> Value? {
+        guard !isLoginRejected else { return nil }
+        return try? await run(operation)
     }
 
     private func authenticate(after generation: Int) async throws {
@@ -215,8 +238,10 @@ final class QBServerSession {
         let username = self.username
         let isCurrent = self.isCurrent
         let revision = failureRevision
+        // Read now and not in the task, because an edit can come before the task starts.
+        let savedPassword = credentials.loadPassword(for: profileID)
         let task = Task { [weak self] in
-            guard let password = credentials.loadPassword(for: profileID) else {
+            guard let password = savedPassword else {
                 throw QBError.loginFailed("No password stored. Please re-enter credentials.")
             }
             let sid = try await service.login(username: username, password: password)
