@@ -165,9 +165,9 @@ final class ActiveServer {
         isLoading = lastUpdated == nil
         defer { if serverSession === session { isLoading = false } }
         do {
-            async let fetchedTorrents = session.run(.torrents(filter: .all))
-            async let fetchedStats = session.run(.globalStats)
-            let result = try await (fetchedTorrents, fetchedStats)
+            // One after the other, so that a rejected login ends the refresh. Started together, the
+            // second operation could log in again with the same rejected password.
+            let result = (try await session.run(.torrents(filter: .all)), try await session.run(.globalStats))
             try Task.checkCancellation()
             guard serverSession === session else { return }
             (browsing.torrents, stats) = result

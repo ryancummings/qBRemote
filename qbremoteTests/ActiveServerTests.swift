@@ -91,6 +91,8 @@ struct ActiveServerTests {
         try await eventually { server.error != nil }
         try await Task.sleep(for: .milliseconds(100))
         #expect(logins == 1)
+        // The torrents request and one login. A stats request would log in again.
+        #expect(transport.requests.count == 2)
 
         // A brief interruption is not a retry. Reopening the app is.
         server.scenePhaseChanged(to: .inactive)
