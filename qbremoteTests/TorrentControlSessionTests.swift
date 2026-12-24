@@ -25,13 +25,17 @@ struct TorrentControlSessionTests {
             }
         }
 
-        func perform(on viewModel: TorrentListViewModel, torrent: Torrent) async {
+        func perform(on server: ActiveServer, torrent: Torrent) async {
+            await perform(on: server, torrent: torrent, in: server.serverSession)
+        }
+
+        func perform(on server: ActiveServer, torrent: Torrent, in session: QBServerSession?) async {
             switch self {
-            case .move:        await viewModel.move(torrent: torrent, to: "/downloads")
-            case .pause:       await viewModel.pause(torrent: torrent)
-            case .resume:      await viewModel.resume(torrent: torrent)
-            case .delete:      await viewModel.delete(torrent: torrent)
-            case .deleteFiles: await viewModel.delete(torrent: torrent, deleteFiles: true)
+            case .move:        await server.move(torrent: torrent, to: "/downloads", in: session)
+            case .pause:       await server.pause(torrent: torrent, in: session)
+            case .resume:      await server.resume(torrent: torrent, in: session)
+            case .delete:      await server.delete(torrent: torrent, in: session)
+            case .deleteFiles: await server.delete(torrent: torrent, deleteFiles: true, in: session)
             }
         }
     }
@@ -67,6 +71,66 @@ struct TorrentControlSessionTests {
                 == ["hashes=one|two", "hashes=one|two", "hashes=one|two&deleteFiles=true"])
     }
 
+    @Test("An action whose login is rejected logs in once", arguments: Control.allCases)
+    func rejectedLogin(control: Control) async throws {
+        let profile = ServerProfile(host: "localhost")
+        let credentials = MemorySessionCredentials()
+        credentials.passwords[profile.id] = "wrong"
+        let transport = SessionTransport { request in
+            request.url?.path == "/api/v2/auth/login" ? (200, "Fails.", [:]) : (403, "", [:])
+        }
+        let server = makeServer(transport, credentials)
+        server.follow(profile, pollsAutomatically: false)
+        await control.perform(on: server, torrent: target)
+        #expect(transport.requests.map { $0.url?.path } == [control.path, "/api/v2/auth/login"])
+        #expect(server.error != nil)
+        #expect(server.pendingHashes.isEmpty)
+    }
+
+    @Test("A delayed action does not report on or refresh the server that replaced it")
+    func serverSwitch() async throws {
+        let started = SessionGate()
+        let finish = SessionGate()
+        let transport = SessionTransport { _ in
+            started.open()
+            await finish.wait()
+            throw URLError(.timedOut)
+        }
+        let server = makeServer(transport)
+        server.follow(ServerProfile(host: "old.local"), pollsAutomatically: false)
+        let oldSession = server.serverSession
+        let action = Task { await server.pause(torrent: target, in: oldSession) }
+        await started.wait()
+        #expect(server.pendingHashes == [target.hash])
+        server.follow(ServerProfile(host: "new.local"), pollsAutomatically: false)
+        #expect(server.pendingHashes.isEmpty)
+        finish.open()
+        await action.value
+        #expect(server.error == nil)
+        #expect(transport.requests.count == 1)
+    }
+
+    @Test("An action for a torrent from a previous server is not sent", arguments: Control.allCases)
+    func previousSession(control: Control) async throws {
+        let transport = SessionTransport { _ in (200, "", [:]) }
+        let server = makeServer(transport)
+        server.follow(ServerProfile(host: "old.local"), pollsAutomatically: false)
+        let oldSession = server.serverSession
+        server.follow(ServerProfile(host: "new.local"), pollsAutomatically: false)
+        await control.perform(on: server, torrent: target, in: oldSession)
+        #expect(transport.requests.isEmpty)
+    }
+
+    private let target = Torrent(hash: "target", name: "Target", state: .downloading, progress: 0, size: 100)
+
+    private func makeServer(
+        _ transport: SessionTransport, _ credentials: MemorySessionCredentials = MemorySessionCredentials()
+    ) -> ActiveServer {
+        ActiveServer(sessionFactory: QBServerSessionFactory(makeService: { url, allowUntrustedSSL in
+            QBittorrentAPIService(baseURL: url, allowUntrustedSSL: allowUntrustedSSL, transport: transport)
+        }, credentials: credentials))
+    }
+
     private func exercise(
         _ control: Control, firstStatus: Int, retryStatus: Int, expectedMutations: Int, expectedLogins: Int
     ) async throws {
@@ -74,14 +138,16 @@ struct TorrentControlSessionTests {
         let credentials = MemorySessionCredentials()
         credentials.passwords[profile.id] = "secret"
         credentials.cookies[profile.id] = "saved"
-        let viewModel = TorrentListViewModel()
-        let torrent = Torrent(hash: "target", name: "Target", state: .downloading, progress: 0, size: 100)
+        let transport = SessionTransport { _ in (200, "", [:]) }
+        let server = makeServer(transport, credentials)
+        server.follow(profile, pollsAutomatically: false)
+        let torrent = target
         var mutations = 0
         var logins = 0
         var refreshes = 0
-        let transport = SessionTransport { request in
+        transport.handler = { request in
             #expect(request.url?.host == "selected.local")
-            #expect(viewModel.pendingHashes == [torrent.hash])
+            #expect(server.pendingHashes == [torrent.hash])
             if request.url?.path == "/api/v2/auth/login" {
                 logins += 1
                 return (200, "Ok.", ["Set-Cookie": "SID=fresh; Path=/"])
@@ -99,15 +165,18 @@ struct TorrentControlSessionTests {
             }
             return (200, "{\"dl_info_speed\":12,\"up_info_speed\":3,\"dl_info_data\":100,\"up_info_data\":20}", [:])
         }
-        viewModel.configure(with: profile, sessionFactory: QBServerSessionFactory(makeService: { url, allowUntrustedSSL in
-            QBittorrentAPIService(baseURL: url, allowUntrustedSSL: allowUntrustedSSL, transport: transport)
-        }, credentials: credentials))
-        await control.perform(on: viewModel, torrent: torrent)
+        await control.perform(on: server, torrent: torrent)
         #expect(mutations == expectedMutations)
         #expect(logins == expectedLogins)
+        #expect(server.pendingHashes.isEmpty)
+        if retryStatus == 401 || retryStatus == 403 {
+            // A refresh after a rejection would log in again.
+            #expect(refreshes == 0)
+            #expect(server.error != nil)
+            return
+        }
         #expect(refreshes == 1)
-        #expect(viewModel.pendingHashes.isEmpty)
-        #expect(viewModel.lastUpdated != nil)
-        #expect(viewModel.stats?.downloadSpeed == 12)
+        #expect(server.lastUpdated != nil)
+        #expect(server.stats?.downloadSpeed == 12)
     }
 }

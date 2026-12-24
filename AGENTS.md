@@ -14,7 +14,7 @@ Start with these files:
 - `qbremote/Services/QBServerSession.swift` defines the allowed `QBOperation` values and owns login recovery and connection status.
 - `qbremote/Services/QBServerSessionFactory.swift` creates a session for each profile and tests unsaved connection values.
 - `qbremote/Services/QBittorrentAPIService.swift` builds requests, decodes responses, and defines `QBError`. `QBittorrentTransport.swift` sends requests.
-- `qbremote/ViewModels/TorrentListViewModel.swift` coordinates refreshes, schedules polling, and runs torrent actions. Polling means fetching updates at regular intervals.
+- `qbremote/ViewModels/ActiveServer.swift` follows the active server profile. It owns the profile choice, polling, retries, connection status, and torrent actions. Polling means fetching updates at regular intervals.
 - `qbremote/ViewModels/ServerProfileDraft.swift` edits profile values, tests connections, and saves profiles and credentials together.
 - `qbremote/ViewModels/TorrentBrowsing.swift` applies search, filters, and sorting to the local torrent list.
 
@@ -41,6 +41,9 @@ SwiftUI view
 - Run network workflows through typed sessions. Keep login, logout, and cookie changes inside the session implementation and factory.
 - Add each network capability to `QBOperation` and keep the operation protocol, production service, and demo adapter in sync.
 - Keep each retryable operation to one API call. Keep refresh scheduling and action follow-up work outside the session module.
+- Keep the rules for when to poll in `ActiveServer`. Views report events, such as a scene change or a tap on Retry, and read its state.
+- Keep polling after a network failure. After a rejected login, wait for a retry, an app reopen, or a profile change, because repeated bad logins can make qBittorrent ban the IP address.
+- Show the connection status of the active server from `ActiveServer`. Do not open a second session to check it.
 - Obtain a session for the selected profile through `QBServerSessionFactory`. Create sessions for each workflow. Do not use a global session registry.
 - Test profile drafts through the factory without reading or writing saved profiles or credentials. Save only through the draft's explicit save action.
 - If a profile save fails, restore the previous credentials. Build URLs through `QBServerURL` for saved profiles and connection tests.
@@ -62,6 +65,9 @@ Keep these compatibility behaviors:
 - Login can return `Ok.` without an `SID` cookie.
 - Unsupported or malformed tag responses can return an empty list. Authentication, transport, and cancellation errors must propagate.
 - An explicit 401 or 403 starts one shared login and one retry. A second rejection fails without another retry.
+- A session stops using the saved credentials after its profile's address, username, or certificate rule changes, so that a new password never goes to the old host.
+- `QBServerSession.isLoginRejected` covers every workflow on the session. Automatic refreshes go through `ActiveServer.refreshAutomatically`, which respects it. Only a user request calls `refresh` directly.
+- A login endpoint that answers with a server error is a network failure, not a rejected login.
 - Transport and authentication failures set a failed connection status. Decoding and operation errors preserve the current status. Cancellation does not mark the connection as failed.
 
 ## Tests

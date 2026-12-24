@@ -80,7 +80,9 @@ enum SnapshotEnvironment {
     /// app's own polling/observers.
     @MainActor
     static let neutralizedHostApp: Void = {
-        for window in allWindows {
+        // Only the app's own windows. iPadOS 27 adds a system text-effects window above
+        // them, and replacing its root view controller raises an exception.
+        for window in allWindows where window.windowLevel == .normal {
             let inert = UIViewController()
             inert.view.backgroundColor = .black
             window.rootViewController = inert

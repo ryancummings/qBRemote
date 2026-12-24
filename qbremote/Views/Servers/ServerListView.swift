@@ -11,7 +11,7 @@ struct ServerListView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \ServerProfile.createdAt) private var profiles: [ServerProfile]
 
-    @Bindable var profilesVM: ServerProfilesViewModel
+    let activeServer: ActiveServer
     @Binding var isShowingAddServer: Bool
     
     @State private var showToast = false
@@ -55,8 +55,7 @@ struct ServerListView: View {
                     ForEach(demoProfiles) { profile in
                         ServerRowView(
                             profile: profile,
-                            isActive: profile.isActive,
-                            connectionStatus: .connected
+                            connectionStatus: profile.isActive ? .connected : nil
                         ) {
                             // Do nothing on tap in demo mode
                         }
@@ -74,10 +73,9 @@ struct ServerListView: View {
                 ForEach(profiles) { profile in
                     ServerRowView(
                         profile: profile,
-                        isActive: profile.isActive,
-                        connectionStatus: profile.isActive ? profilesVM.activeConnectionStatus : .idle
+                        connectionStatus: profile.id == activeServer.profileID ? activeServer.connectionStatus : nil
                     ) {
-                        profilesVM.setActive(profile, in: profiles)
+                        activeServer.select(profile, in: profiles, context: modelContext)
                     }
                 }
             }
@@ -124,19 +122,13 @@ struct ServerListView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .onChange(of: profilesVM.activeConnectionStatus) { _, newValue in
+        .onChange(of: activeServer.connectionStatus) { _, newValue in
             if case .error(let msg) = newValue {
                 toastMessage = msg
                 withAnimation { showToast = true }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                     withAnimation { showToast = false }
                 }
-            }
-        }
-        .onAppear {
-            profilesVM.setModelContext(modelContext)
-            if let active = profilesVM.activeProfile(from: profiles), profilesVM.activeConnectionStatus == .idle {
-                profilesVM.verifyActiveConnection(for: active)
             }
         }
     }
@@ -146,18 +138,14 @@ struct ServerListView: View {
 
 private struct ServerRowView: View {
     let profile: ServerProfile
-    let isActive: Bool
-    let connectionStatus: ServerProfilesViewModel.ActiveConnectionStatus
+    /// The live status of the active server. Other servers have none.
+    let connectionStatus: ConnectionStatus?
     let onTap: () -> Void
 
     @State private var showEdit = false
     @State private var showConfig = false
 
-    /// Falls back to the host when a profile has no name — the empty-name case
-    /// the snapshot fixtures deliberately cover.
-    private var displayName: String {
-        profile.name.isEmpty ? profile.host : profile.name
-    }
+    private var isActive: Bool { connectionStatus != nil }
 
     private var displayURL: String {
         let scheme = profile.useHTTPS ? "https" : "http"
@@ -180,15 +168,15 @@ private struct ServerRowView: View {
                 )
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(displayName)
+                Text(profile.displayName)
                     .font(.headline)
                     .lineLimit(1)
                 Text(displayURL)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                if isActive {
-                    statusBadge
+                if let connectionStatus {
+                    statusBadge(connectionStatus)
                 }
             }
 
@@ -259,16 +247,12 @@ private struct ServerRowView: View {
     /// Capsule badge matching the torrent-state idiom in `TorrentRowView`.
     /// Replaces the bare status glyph the row used to show — same information,
     /// but legible at a glance and readable by VoiceOver.
-    private var statusBadge: some View {
+    private func statusBadge(_ status: ConnectionStatus) -> some View {
         let label: String
-        let icon: String
-        let color: Color
-
-        switch connectionStatus {
-        case .idle:       label = "Connected";  icon = "checkmark.circle.fill";        color = .green
-        case .connecting: label = "Connecting"; icon = "arrow.triangle.2.circlepath";  color = .yellow
-        case .connected:  label = "Connected";  icon = "checkmark.circle.fill";        color = .green
-        case .error:      label = "Error";      icon = "xmark.circle.fill";            color = .red
+        switch status {
+        case .connecting: label = "Connecting"
+        case .connected:  label = "Connected"
+        case .error:      label = "Error"
         }
 
         // An explicit HStack rather than a Label: under width pressure Label
@@ -276,7 +260,7 @@ private struct ServerRowView: View {
         // hyphenates mid-word ("Connect-ed"). fixedSize pins it to its ideal
         // width so neither happens.
         return HStack(spacing: 4) {
-            Image(systemName: icon)
+            Image(systemName: status.systemImage)
             Text(label)
         }
             .font(.caption2)
@@ -285,10 +269,10 @@ private struct ServerRowView: View {
             .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(color.opacity(0.15))
-            .foregroundStyle(color)
+            .background(status.color.opacity(0.15))
+            .foregroundStyle(status.color)
             .clipShape(Capsule())
-            .symbolEffect(.rotate, isActive: connectionStatus == .connecting)
+            .symbolEffect(.rotate, isActive: status == .connecting)
             .padding(.top, 2)
     }
 }

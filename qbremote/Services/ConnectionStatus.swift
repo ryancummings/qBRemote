@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 // MARK: - Connection Status
 
@@ -7,11 +7,11 @@ enum ConnectionStatus: Equatable {
     case connected
     case error(String)
 
-    var color: String {
+    var color: Color {
         switch self {
-        case .connecting: return "orange"
-        case .connected:  return "green"
-        case .error:      return "red"
+        case .connecting: return .orange
+        case .connected:  return .green
+        case .error:      return .red
         }
     }
 
@@ -25,9 +25,9 @@ enum ConnectionStatus: Equatable {
 
     var systemImage: String {
         switch self {
-        case .connecting: return "circle.dotted"
+        case .connecting: return "arrow.triangle.2.circlepath"
         case .connected:  return "checkmark.circle.fill"
-        case .error:      return "exclamationmark.circle.fill"
+        case .error:      return "xmark.circle.fill"
         }
     }
 }

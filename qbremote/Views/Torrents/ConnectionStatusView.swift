@@ -8,22 +8,14 @@ import SwiftUI
 // MARK: - Toolbar Button
 
 struct ConnectionStatusView: View {
-    let torrentVM: TorrentListViewModel
+    let activeServer: ActiveServer
 
     @State private var showDetail = false
     @State private var animating = false  // drives the repeating ring pulse
 
-    private var statusColor: Color {
-        switch torrentVM.connectionStatus {
-        case .connecting: return .orange
-        case .connected:  return .green
-        case .error:      return .red
-        }
-    }
-
     /// Only connecting/error should have a continuous pulse
     private var shouldPulse: Bool {
-        if case .connected = torrentVM.connectionStatus { return false }
+        if case .connected = activeServer.connectionStatus { return false }
         return true
     }
 
@@ -34,12 +26,12 @@ struct ConnectionStatusView: View {
             HStack(spacing: 8) {
                 // Solid inner dot — enlarged for visibility
                 Circle()
-                    .fill(statusColor)
+                    .fill(activeServer.connectionStatus.color)
                     .frame(width: 14, height: 14)
                     // Pulsing ring lives in overlay so it NEVER affects layout
                     .overlay {
                         Circle()
-                            .stroke(statusColor, lineWidth: 1.5)
+                            .stroke(activeServer.connectionStatus.color, lineWidth: 1.5)
                             .scaleEffect(animating ? 2.4 : 1.0)
                             .opacity(animating ? 0 : 0.75)
                             .animation(
@@ -50,7 +42,7 @@ struct ConnectionStatusView: View {
                             )
                     }
                     // Breathe animation on every polling event
-                    .phaseAnimator([0, 1, 0], trigger: torrentVM.lastUpdated) { content, phase in
+                    .phaseAnimator([0, 1, 0], trigger: activeServer.lastUpdated) { content, phase in
                         content
                             .scaleEffect(phase == 1 ? 1.3 : 1.0)
                             .opacity(phase == 1 ? 0.6 : 1.0)
@@ -58,8 +50,8 @@ struct ConnectionStatusView: View {
                         .easeInOut(duration: 0.6)
                     }
                 
-                if !torrentVM.activeServerName.isEmpty {
-                    Text(torrentVM.activeServerName)
+                if !activeServer.name.isEmpty {
+                    Text(activeServer.name)
                         .font(.callout)
                         .fontWeight(.medium)
                         .foregroundStyle(.secondary)
@@ -70,10 +62,10 @@ struct ConnectionStatusView: View {
             }
         }
         .sheet(isPresented: $showDetail) {
-            ConnectionDetailSheet(torrentVM: torrentVM)
+            ConnectionDetailSheet(activeServer: activeServer)
         }
         .onAppear { resetAnimation() }
-        .onChange(of: torrentVM.connectionStatus) { _, _ in
+        .onChange(of: activeServer.connectionStatus) { _, _ in
             // Reset then re-trigger so RepeatForever restarts cleanly on status changes
             animating = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -90,11 +82,11 @@ struct ConnectionStatusView: View {
 // MARK: - Detail Sheet
 
 private struct ConnectionDetailSheet: View {
-    let torrentVM: TorrentListViewModel
+    let activeServer: ActiveServer
     @Environment(\.dismiss) private var dismiss
 
     private var relativeUpdate: String {
-        guard let date = torrentVM.lastUpdated else { return "Never" }
+        guard let date = activeServer.lastUpdated else { return "Never" }
         let secs = Int(Date.now.timeIntervalSince(date))
         if secs < 5  { return "Just now" }
         if secs < 60 { return "\(secs)s ago" }
@@ -111,7 +103,7 @@ private struct ConnectionDetailSheet: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(statusTitle)
                                 .font(.headline)
-                            Text(torrentVM.connectionStatus.label)
+                            Text(activeServer.connectionStatus.label)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(3)
@@ -122,19 +114,19 @@ private struct ConnectionDetailSheet: View {
 
                 // Server info
                 Section("Server") {
-                    DetailRow(label: "Name", value: torrentVM.activeServerName)
-                    DetailRow(label: "URL",  value: torrentVM.activeServerURL)
-                    if let updated = torrentVM.lastUpdated {
+                    DetailRow(label: "Name", value: activeServer.name)
+                    DetailRow(label: "URL",  value: activeServer.url)
+                    if let updated = activeServer.lastUpdated {
                         DetailRow(label: "Last Updated", value: updated.formatted(date: .omitted, time: .shortened) + " (\(relativeUpdate))")
                     }
                 }
 
                 // Retry / action
-                if case .error = torrentVM.connectionStatus {
+                if case .error = activeServer.connectionStatus {
                     Section {
                         Button {
                             dismiss()
-                            Task { await torrentVM.fetchAll() }
+                            activeServer.retry()
                         } label: {
                             Label("Retry Connection", systemImage: "arrow.clockwise")
                         }
@@ -155,26 +147,18 @@ private struct ConnectionDetailSheet: View {
     }
 
     private var statusTitle: String {
-        switch torrentVM.connectionStatus {
+        switch activeServer.connectionStatus {
         case .connecting: return "Connecting…"
         case .connected:  return "Connected"
         case .error:      return "Connection Error"
         }
     }
 
-    private var statusColor: Color {
-        switch torrentVM.connectionStatus {
-        case .connecting: return .orange
-        case .connected:  return .green
-        case .error:      return .red
-        }
-    }
-
     @ViewBuilder
     private var statusDot: some View {
         ZStack {
-            Circle().fill(statusColor.opacity(0.2)).frame(width: 36, height: 36)
-            Circle().fill(statusColor).frame(width: 16, height: 16)
+            Circle().fill(activeServer.connectionStatus.color.opacity(0.2)).frame(width: 36, height: 36)
+            Circle().fill(activeServer.connectionStatus.color).frame(width: 16, height: 16)
         }
     }
 }

@@ -14,12 +14,14 @@ struct IncomingURLAction: Identifiable {
 struct RootView: View {
     @AppStorage("isDemoMode") private var isDemoMode: Bool = false
     @Query(sort: \ServerProfile.createdAt) private var profiles: [ServerProfile]
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var torrentVM = TorrentListViewModel()
-    @State private var profilesVM = ServerProfilesViewModel()
+    @State private var activeServer = ActiveServer()
+    /// Kept in state, so that a view update does not look like a server change.
+    @State private var demoProfile = ServerProfile(
+        name: "Demo", host: "demo.local", port: 8080, username: "demo", isActive: true
+    )
     @State private var selectedTab: Tab = .torrents
     @State private var showAddServer = false
     @State private var showSettings = false
@@ -46,9 +48,9 @@ struct RootView: View {
 
     var activeProfile: ServerProfile? {
         if isDemoMode {
-            return ServerProfile(name: "Demo", host: "demo.local", port: 8080, username: "demo", isActive: true)
+            return demoProfile
         }
-        return profiles.first(where: { $0.isActive }) ?? profiles.first
+        return ActiveServer.profile(in: profiles)
     }
 
     var body: some View {
@@ -59,28 +61,23 @@ struct RootView: View {
                 adaptiveNavigation
             }
         }
-        .onChange(of: activeProfile?.lastUpdated) { _, _ in
-            reconnect()
+        .onChange(of: activeProfile?.id) { _, _ in
+            followActiveProfile()
         }
-        .onChange(of: activeProfile?.baseURL) { _, _ in
-            reconnect()
+        .onChange(of: activeProfile?.lastUpdated) { _, _ in
+            followActiveProfile()
         }
         .onChange(of: isDemoMode) { _, newValue in
             if newValue {
                 showSettings = false
             }
-            reconnect()
+            followActiveProfile()
         }
         .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .active:      if !isDemoMode { torrentVM.startPolling() }
-            case .background, .inactive: torrentVM.stopPolling()
-            @unknown default:  break
-            }
+            activeServer.scenePhaseChanged(to: phase)
         }
         .onAppear {
-            profilesVM.setModelContext(modelContext)
-            reconnect()
+            followActiveProfile()
             
             let isUITest = ProcessInfo.processInfo.arguments.contains("-isUITest")
             if !isUITest && !isDemoMode {
@@ -106,7 +103,7 @@ struct RootView: View {
                     profiles: profiles,
                     onDismiss: {
                         incomingAction = nil
-                        Task { await torrentVM.fetchAll() }
+                        Task { await activeServer.refreshAutomatically() }
                     }
                 )
             }
@@ -176,16 +173,13 @@ struct RootView: View {
         if UIDevice.current.userInterfaceIdiom == .pad {
             IPadSplitView(
                 sidebarSelection: $sidebarSelection,
-                torrentVM: torrentVM,
-                profilesVM: profilesVM,
-                showAddServer: $showAddServer,
-                activeProfile: activeProfile
+                activeServer: activeServer,
+                showAddServer: $showAddServer
             )
         } else {
             IPhoneTabView(
                 selectedTab: $selectedTab,
-                torrentVM: torrentVM,
-                profilesVM: profilesVM,
+                activeServer: activeServer,
                 showAddServer: $showAddServer
             )
         }
@@ -193,40 +187,20 @@ struct RootView: View {
 
     // MARK: - Connection
 
-    private func reconnect() {
-        if isDemoMode {
-            let demoProfile = ServerProfile(name: "Demo", host: "demo.local", port: 8080, username: "demo", isActive: true)
-            torrentVM.configure(with: demoProfile, sessionFactory: .demo)
-            Task {
-                torrentVM.connectionStatus = .connected
-                torrentVM.torrents = MockQBittorrentAPIService.sharedMockTorrents
-                torrentVM.stats = GlobalStats(downloadSpeed: 3_000_000, uploadSpeed: 2_000_000, downloadedData: 10_000_000_000, uploadedData: 5_000_000_000)
-                torrentVM.isLoading = false
-            }
-            return
-        }
+    private func followActiveProfile() {
+        var showsFixture = isDemoMode
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-isUITest") { showsFixture = true }
+        #endif
 
-        guard let profile = activeProfile else {
-            torrentVM.stopPolling()
-            return
+        let profile = activeProfile
+        activeServer.follow(profile, pollsAutomatically: !showsFixture)
+        if showsFixture, profile != nil {
+            activeServer.showFixture(
+                torrents: MockQBittorrentAPIService.sharedMockTorrents,
+                stats: GlobalStats(downloadSpeed: 3_000_000, uploadSpeed: 2_000_000, downloadedData: 10_000_000_000, uploadedData: 5_000_000_000),
+                status: .connected
+            )
         }
-        
-#if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-isUITest") {
-            torrentVM.configure(with: profile, sessionFactory: .demo)
-            // Simulate start behavior for UI tests without real polling
-            Task {
-                torrentVM.connectionStatus = .connected
-                torrentVM.torrents = MockQBittorrentAPIService.sharedMockTorrents
-                torrentVM.stats = GlobalStats(downloadSpeed: 3_000_000, uploadSpeed: 2_000_000, downloadedData: 10_000_000_000, uploadedData: 5_000_000_000)
-                torrentVM.isLoading = false
-            }
-            return
-        }
-#endif
-        
-        torrentVM.configure(with: profile)
-        Task { await torrentVM.start(profile: profile) }
     }
 }
-

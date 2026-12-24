@@ -4,24 +4,21 @@
 //
 
 import SwiftUI
-import SwiftData
 
 struct TorrentListView: View {
-    @Query(sort: \ServerProfile.createdAt) private var profiles: [ServerProfile]
-
-    @Bindable var torrentVM: TorrentListViewModel
-    @State private var selectedTorrent: Torrent?
+    let activeServer: ActiveServer
+    @State private var selection: TorrentSelection?
     @State private var showAddTorrent = false
     @State private var showFilterSheet = false
 
     var body: some View {
-        @Bindable var browsing = torrentVM.browsing
+        @Bindable var browsing = activeServer.browsing
         VStack(spacing: 0) {
             // Fixed Top Bar explicitly in layout instead of relying on safeAreaInset which is buggy with ScrollViews on iOS 17
             VStack(spacing: 0) {
                 FilterPickerView(
                     activeFilter: $browsing.activeFilter,
-                    connectionStateID: "\(torrentVM.activeServerURL)-\(torrentVM.connectionStatus.label)"
+                    connectionStateID: "\(activeServer.url)-\(activeServer.connectionStatus.label)"
                 )
                 Divider()
             }
@@ -31,7 +28,7 @@ struct TorrentListView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if UIDevice.current.userInterfaceIdiom != .pad, let stats = torrentVM.stats {
+            if UIDevice.current.userInterfaceIdiom != .pad, let stats = activeServer.stats {
                 HStack(spacing: 16) {
                     Label("DL: \(stats.downloadSpeed.speedString)", systemImage: "arrow.down")
                         .foregroundStyle(.blue)
@@ -42,7 +39,7 @@ struct TorrentListView: View {
                     Text("•")
                         .foregroundStyle(.secondary)
                     
-                    Text("\(torrentVM.browsing.filteredTorrents.count) torrents")
+                    Text("\(activeServer.browsing.filteredTorrents.count) torrents")
                         .foregroundStyle(.secondary)
                 }
                 .font(.caption.weight(.medium))
@@ -60,7 +57,7 @@ struct TorrentListView: View {
         .toolbar {
             // Connection status dot — top-left
             ToolbarItem(placement: .navigationBarLeading) {
-                ConnectionStatusView(torrentVM: torrentVM)
+                ConnectionStatusView(activeServer: activeServer)
             }
 
             // Primary Actions — top-right (Sort, Add)
@@ -76,17 +73,17 @@ struct TorrentListView: View {
                     Divider()
                     
                     Button {
-                        torrentVM.browsing.sortAscending.toggle()
+                        activeServer.browsing.sortAscending.toggle()
                     } label: {
-                        Label(torrentVM.browsing.sortAscending ? "Ascending" : "Descending",
-                              systemImage: torrentVM.browsing.sortAscending ? "arrow.up" : "arrow.down")
+                        Label(activeServer.browsing.sortAscending ? "Ascending" : "Descending",
+                              systemImage: activeServer.browsing.sortAscending ? "arrow.up" : "arrow.down")
                     }
                 } label: {
                     Label("Sort Torrents", systemImage: "arrow.up.arrow.down")
                 }
                 
                 Button { showFilterSheet = true } label: {
-                    Label("Advanced Filters", systemImage: torrentVM.browsing.hasActiveFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    Label("Advanced Filters", systemImage: activeServer.browsing.hasActiveFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
                 
                 Button { showAddTorrent = true } label: {
@@ -94,15 +91,20 @@ struct TorrentListView: View {
                 }
             }
         }
-        .sheet(item: $selectedTorrent) { torrent in
+        .onChange(of: activeServer.serverSession.map(ObjectIdentifier.init)) { _, _ in
+            // The torrent belongs to the previous session. Another window can switch servers.
+            selection = nil
+        }
+        .sheet(item: $selection) { selection in
+            let (torrent, session) = (selection.torrent, selection.session)
             NavigationStack {
                 TorrentDetailView(
                     torrent: torrent,
-                    session: torrentVM.serverSession,
-                    onPause:  { Task { await torrentVM.pause(torrent: torrent) } },
-                    onResume: { Task { await torrentVM.resume(torrent: torrent) } },
-                    onDelete: { deleteFiles in Task { await torrentVM.delete(torrent: torrent, deleteFiles: deleteFiles) } },
-                    onMove:   { location in Task { await torrentVM.move(torrent: torrent, to: location) } }
+                    session: session,
+                    onPause:  { Task { await activeServer.pause(torrent: torrent, in: session) } },
+                    onResume: { Task { await activeServer.resume(torrent: torrent, in: session) } },
+                    onDelete: { deleteFiles in Task { await activeServer.delete(torrent: torrent, deleteFiles: deleteFiles, in: session) } },
+                    onMove:   { location in Task { await activeServer.move(torrent: torrent, to: location, in: session) } }
                 )
             }
             .presentationDragIndicator(.visible)
@@ -110,15 +112,15 @@ struct TorrentListView: View {
         }
         .sheet(isPresented: $showAddTorrent) {
             NavigationStack {
-                AddTorrentView(session: torrentVM.serverSession) {
-                    Task { await torrentVM.fetchAll() }
+                AddTorrentView(session: activeServer.serverSession) {
+                    Task { await activeServer.refresh() }
                 }
             }
             .presentationDragIndicator(.visible)
             .presentationSizing(.form)
         }
         .sheet(isPresented: $showFilterSheet) {
-            TorrentFilterSheetView(browsing: torrentVM.browsing)
+            TorrentFilterSheetView(browsing: activeServer.browsing)
                 .presentationDragIndicator(.visible)
                 .presentationSizing(.form)
         }
@@ -129,13 +131,13 @@ struct TorrentListView: View {
     @ViewBuilder
     private var mainContent: some View {
         ZStack {
-            if (torrentVM.isLoading || torrentVM.connectionStatus == .connecting) && torrentVM.error == nil {
+            if (activeServer.isLoading || activeServer.connectionStatus == .connecting) && activeServer.error == nil {
                 VStack(spacing: 16) {
                     ProgressView()
                         .scaleEffect(1.2)
                     
-                    if torrentVM.connectionStatus == .connecting {
-                        Text("Connecting to \(torrentVM.activeServerName.isEmpty ? "server" : torrentVM.activeServerName)…")
+                    if activeServer.connectionStatus == .connecting {
+                        Text("Connecting to \(activeServer.name.isEmpty ? "server" : activeServer.name)…")
                             .font(.headline)
                         Text("Establishing connection")
                             .font(.subheadline)
@@ -152,20 +154,20 @@ struct TorrentListView: View {
                 .background(Color(uiColor: .systemBackground))
                 .zIndex(1)
 
-            } else if let errorMsg = torrentVM.error, torrentVM.torrents.isEmpty {
+            } else if let errorMsg = activeServer.error, activeServer.torrents.isEmpty {
                 connectionErrorView(errorMsg)
                     .zIndex(2)
 
-            } else if torrentVM.browsing.filteredTorrents.isEmpty {
+            } else if activeServer.browsing.filteredTorrents.isEmpty {
                 // Empty state but filters still showed above
                 VStack(spacing: 12) {
                     Spacer()
-                    Image(systemName: torrentVM.browsing.searchQuery.isEmpty ? "tray" : "magnifyingglass")
+                    Image(systemName: activeServer.browsing.searchQuery.isEmpty ? "tray" : "magnifyingglass")
                         .font(.system(size: 48))
                         .foregroundStyle(.secondary)
-                    Text(torrentVM.browsing.searchQuery.isEmpty
-                         ? "No \(torrentVM.browsing.activeFilter == .all ? "" : torrentVM.browsing.activeFilter.rawValue.lowercased() + " ")torrents"
-                         : "No results for \"\(torrentVM.browsing.searchQuery)\"")
+                    Text(activeServer.browsing.searchQuery.isEmpty
+                         ? "No \(activeServer.browsing.activeFilter == .all ? "" : activeServer.browsing.activeFilter.rawValue.lowercased() + " ")torrents"
+                         : "No results for \"\(activeServer.browsing.searchQuery)\"")
                         .font(.headline)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -177,7 +179,7 @@ struct TorrentListView: View {
             }
         }
         .refreshable {
-            await torrentVM.fetchAll()
+            await activeServer.refresh()
         }
     }
 
@@ -199,7 +201,7 @@ struct TorrentListView: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             Button {
-                Task { await torrentVM.fetchAll() }
+                activeServer.retry()
             } label: {
                 Label("Retry", systemImage: "arrow.clockwise")
                     .padding(.horizontal, 24)
@@ -218,7 +220,7 @@ struct TorrentListView: View {
     private var torrentList: some View {
         List {
             // Non-fatal error banner (stale data still showing)
-            if let errorMsg = torrentVM.error {
+            if let errorMsg = activeServer.error {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
@@ -229,13 +231,13 @@ struct TorrentListView: View {
                 .listRowBackground(Color.orange.opacity(0.1))
             }
 
-            ForEach(torrentVM.browsing.filteredTorrents) { torrent in
+            ForEach(activeServer.browsing.filteredTorrents) { torrent in
                 Button {
-                    selectedTorrent = torrent
+                    selection = TorrentSelection(torrent: torrent, session: activeServer.serverSession)
                 } label: {
                     TorrentRowView(
                         torrent: torrent,
-                        isPending: torrentVM.pendingHashes.contains(torrent.hash)
+                        isPending: activeServer.pendingHashes.contains(torrent.hash)
                     )
                 }
                 .accessibilityIdentifier("torrent_row_\(torrent.name)")
@@ -323,4 +325,12 @@ private struct FilterChip: View {
         .buttonStyle(.plain)
         .animation(.easeInOut(duration: 0.15), value: isSelected)
     }
+}
+
+/// The torrent on the detail screen, with the session it came from.
+private struct TorrentSelection: Identifiable {
+    let torrent: Torrent
+    let session: QBServerSession?
+
+    var id: String { torrent.id }
 }

@@ -16,6 +16,14 @@ enum QBError: LocalizedError {
     case decodingFailed(String)
     case networkError(Error)
 
+    /// The server refused the credentials, so repeating the request without a change will fail again.
+    var isLoginRejection: Bool {
+        switch self {
+        case .unauthorized, .forbidden, .loginFailed:                       return true
+        case .invalidURL, .requestFailed, .decodingFailed, .networkError: return false
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .invalidURL:               return "Invalid server URL. Check the host and port."
@@ -87,6 +95,7 @@ final class QBittorrentAPIService: QBSessionAdapter {
         let (data, response) = try await performRequest(request, authenticated: false)
 
         guard let http = response as? HTTPURLResponse else { throw QBError.loginFailed("No HTTP response") }
+        if http.statusCode == 401 { throw QBError.loginFailed("Invalid username or password.") }
         if http.statusCode == 403 { throw QBError.loginFailed("IP banned due to failed login attempts") }
         guard http.statusCode == 200 else { throw QBError.requestFailed(http.statusCode) }
 

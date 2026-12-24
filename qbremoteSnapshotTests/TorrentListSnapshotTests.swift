@@ -18,18 +18,18 @@ extension SnapshotSuite {
 
         @Test("Torrent list — populated")
         func torrentListPopulated() throws {
-            let viewModel = SnapshotFixtures.listViewModel()
+            let activeServer = SnapshotFixtures.activeServer()
             assertScreenSnapshot(
-                NavigationStack { TorrentListView(torrentVM: viewModel) }
+                NavigationStack { TorrentListView(activeServer: activeServer) }
                     .modelContainer(SnapshotFixtures.emptyContainer)
             )
         }
 
         @Test("Torrent list — empty")
         func torrentListEmpty() throws {
-            let viewModel = SnapshotFixtures.listViewModel(torrents: [])
+            let activeServer = SnapshotFixtures.activeServer(torrents: [])
             assertScreenSnapshot(
-                NavigationStack { TorrentListView(torrentVM: viewModel) }
+                NavigationStack { TorrentListView(activeServer: activeServer) }
                     .modelContainer(SnapshotFixtures.emptyContainer),
                 devices: [SnapshotEnvironment.primaryDevice]
             )
@@ -37,13 +37,11 @@ extension SnapshotSuite {
 
         @Test("Torrent list — connection error")
         func torrentListConnectionError() throws {
-            let viewModel = SnapshotFixtures.listViewModel(torrents: [])
-            viewModel.stats = nil // disconnected: no live transfer stats
             let message = "Could not connect to the server. Please check the address and your network."
-            viewModel.error = message
-            viewModel.connectionStatus = .error(message)
+            // Disconnected: no live transfer stats.
+            let activeServer = SnapshotFixtures.activeServer(torrents: [], stats: nil, status: .error(message))
             assertScreenSnapshot(
-                NavigationStack { TorrentListView(torrentVM: viewModel) }
+                NavigationStack { TorrentListView(activeServer: activeServer) }
                     .modelContainer(SnapshotFixtures.emptyContainer),
                 devices: [SnapshotEnvironment.primaryDevice]
             )

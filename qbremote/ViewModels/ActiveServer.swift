@@ -1,0 +1,237 @@
+//
+//  ActiveServer.swift
+//  qbremote
+//
+
+import Foundation
+import SwiftData
+import SwiftUI
+
+/// Follows the active server profile: its session, polling, connection status, and latest data.
+///
+/// Views report events (`follow`, `scenePhaseChanged`, `retry`) and read state.
+/// This module decides when to poll.
+@Observable
+final class ActiveServer {
+
+    // MARK: - State
+
+    let browsing = TorrentBrowsing()
+    var torrents: [Torrent] { browsing.torrents }
+    private(set) var stats: GlobalStats?
+    private(set) var isLoading = false
+    private(set) var error: String?
+    private(set) var lastUpdated: Date?
+    private(set) var name = ""
+    private(set) var url = ""
+    private(set) var profileID: UUID?
+    private(set) var serverSession: QBServerSession?
+    private(set) var pendingHashes: Set<String> = []
+
+    var connectionStatus: ConnectionStatus {
+        if let fixtureStatus { return fixtureStatus }
+        if let serverSession { return serverSession.connectionStatus }
+        return error.map(ConnectionStatus.error) ?? .connecting
+    }
+
+    // MARK: - Lifecycle State
+
+    private let sessionFactory: QBServerSessionFactory
+    private var followedRevision: Date?
+    private var pollingInterval = 5.0
+    private var pollingTask: Task<Void, Never>?
+    private var pollsAutomatically = true
+    private var isAppActive = true
+    /// Lets automatic refreshes try a rejected login once more. A retry or an app reopen sets it.
+    /// Without it, polling waits, because repeated bad logins can make qBittorrent ban the IP address.
+    private var mayRetryLogin = false
+    /// Static demo and snapshot data can provide a status without a running session.
+    private var fixtureStatus: ConnectionStatus?
+
+    init(sessionFactory: QBServerSessionFactory = QBServerSessionFactory()) {
+        self.sessionFactory = sessionFactory
+    }
+
+    isolated deinit {
+        pollingTask?.cancel()
+    }
+
+    // MARK: - Selection
+
+    /// The profile that the app follows: the one marked active, or else the first.
+    static func profile(in profiles: [ServerProfile]) -> ServerProfile? {
+        profiles.first(where: { $0.isActive }) ?? profiles.first
+    }
+
+    /// Marks `profile` as the active one. The root view then follows it.
+    /// Selecting the followed profile again retries its connection.
+    func select(_ profile: ServerProfile, in profiles: [ServerProfile], context: ModelContext) {
+        for other in profiles { other.isActive = false }
+        profile.isActive = true
+        try? context.save()
+        if profile.id == profileID { retry() }
+    }
+
+    /// Follows a profile, or nothing. Repeated calls for an unchanged profile do nothing.
+    /// - Parameter pollsAutomatically: `false` leaves refreshes to the caller, for fixed data.
+    func follow(_ profile: ServerProfile?, pollsAutomatically: Bool = true) {
+        guard profile?.id != profileID || profile?.lastUpdated != followedRevision else { return }
+
+        stopPolling()
+        self.pollsAutomatically = pollsAutomatically
+        profileID = profile?.id
+        followedRevision = profile?.lastUpdated
+        pollingInterval = profile?.pollingInterval ?? 5.0
+        name = profile?.displayName ?? ""
+        url = profile?.baseURL?.absoluteString ?? ""
+        serverSession = nil
+        fixtureStatus = nil
+        mayRetryLogin = false
+        browsing.torrents = []
+        stats = nil
+        lastUpdated = nil
+        error = nil
+        pendingHashes = []
+        isLoading = false
+
+        guard let profile else { return }
+        browsing.selectServer(profile.id)
+        do {
+            serverSession = try sessionFactory.session(for: profile)
+            startPolling()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Shows fixed data for the followed server.
+    func showFixture(torrents: [Torrent], stats: GlobalStats?, status: ConnectionStatus) {
+        browsing.torrents = torrents
+        self.stats = stats
+        fixtureStatus = status
+        if case .error(let message) = status { error = message } else { error = nil }
+        isLoading = false
+    }
+
+    // MARK: - Polling
+
+    /// Refreshes now and resumes polling, including after a rejected login.
+    func retry() {
+        mayRetryLogin = true
+        startPolling()
+    }
+
+    func scenePhaseChanged(to phase: ScenePhase) {
+        switch phase {
+        case .active:
+            isAppActive = true
+            startPolling()
+        case .inactive:
+            isAppActive = false
+            stopPolling()
+        case .background:
+            isAppActive = false
+            // Reopening the app counts as a retry.
+            mayRetryLogin = true
+            stopPolling()
+        @unknown default:
+            break
+        }
+    }
+
+    private func startPolling() {
+        stopPolling()
+        guard pollsAutomatically, isAppActive, serverSession != nil else { return }
+        let interval = pollingInterval
+        pollingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshAutomatically()
+                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+            }
+        }
+    }
+
+    private func stopPolling() {
+        pollingTask?.cancel()
+        pollingTask = nil
+    }
+
+    // MARK: - Refresh
+
+    /// Refreshes, unless the server rejected the login and nobody asked for a retry.
+    func refreshAutomatically() async {
+        guard let session = serverSession else { return }
+        if session.isLoginRejected, !mayRetryLogin {
+            // The rejection can come from another workflow, such as an edit sheet.
+            if error == nil, case .error(let message) = session.connectionStatus { error = message }
+            return
+        }
+        let rejections = session.loginRejections
+        await refresh()
+        // After a network failure the server has not judged the login yet, so the retry stays open.
+        if serverSession === session, !session.isLoginRejected || session.loginRejections > rejections {
+            mayRetryLogin = false
+        }
+    }
+
+    /// Refreshes now, even after a rejected login. Use this for a request from the user.
+    func refresh() async {
+        guard let session = serverSession else { return }
+        isLoading = lastUpdated == nil
+        defer { if serverSession === session { isLoading = false } }
+        do {
+            // One after the other, so that a rejected login ends the refresh. Started together, the
+            // second operation could log in again with the same rejected password.
+            let fetchedTorrents = try await session.run(.torrents(filter: .all))
+            guard serverSession === session else { return }
+            let fetchedStats = try await session.run(.globalStats)
+            try Task.checkCancellation()
+            guard serverSession === session else { return }
+            browsing.torrents = fetchedTorrents
+            stats = fetchedStats
+            error = nil
+            lastUpdated = .now
+        } catch is CancellationError {
+            return
+        } catch {
+            guard serverSession === session else { return }
+            self.error = error.localizedDescription
+        }
+    }
+
+    // MARK: - Torrent Actions
+
+    // Each action takes the session that its torrent came from. A torrent hash can exist on
+    // two servers, so an action never runs on a server that the app switched to later.
+
+    func pause(torrent: Torrent, in session: QBServerSession?) async {
+        await run(.pauseTorrents(hashes: [torrent.hash]), on: torrent, in: session)
+    }
+
+    func resume(torrent: Torrent, in session: QBServerSession?) async {
+        await run(.resumeTorrents(hashes: [torrent.hash]), on: torrent, in: session)
+    }
+
+    func delete(torrent: Torrent, deleteFiles: Bool = false, in session: QBServerSession?) async {
+        await run(.deleteTorrents(hashes: [torrent.hash], deleteFiles: deleteFiles), on: torrent, in: session)
+    }
+
+    func move(torrent: Torrent, to location: String, in session: QBServerSession?) async {
+        await run(.setTorrentLocation(hashes: [torrent.hash], location: location), on: torrent, in: session)
+    }
+
+    private func run(_ operation: QBOperation<Void>, on torrent: Torrent, in session: QBServerSession?) async {
+        guard let session, session === serverSession else { return }
+        pendingHashes.insert(torrent.hash)
+        // `follow` clears the pending torrents of the previous server.
+        defer { if serverSession === session { pendingHashes.remove(torrent.hash) } }
+        do {
+            try await session.run(operation)
+        } catch {
+            guard serverSession === session else { return }
+            self.error = error.localizedDescription
+        }
+        guard serverSession === session else { return }
+        await refreshAutomatically()
+    }
+}

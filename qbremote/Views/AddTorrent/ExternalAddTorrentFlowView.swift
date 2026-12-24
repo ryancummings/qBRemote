@@ -41,7 +41,7 @@ struct ExternalAddTorrentFlowView: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading) {
-                            Text(profile.name.isEmpty ? profile.host : profile.name)
+                            Text(profile.displayName)
                                 .font(.headline)
                                 .foregroundStyle(.primary)
                             Text(profile.host)

@@ -236,24 +236,25 @@ struct TorrentBrowsingTests {
     }
 
     @Test("Configuring the active server feeds browsing reset only when its identity changes")
-    func viewModelServerSwitch() {
-        let viewModel = TorrentListViewModel()
+    func activeServerSwitch() {
         let first = ServerProfile(host: "first.local")
         let second = ServerProfile(host: "second.local")
         let factory = QBServerSessionFactory(makeService: { _, _ in MockQBittorrentAPIService(simulate: false) })
-        viewModel.configure(with: first, sessionFactory: factory)
-        let browsing = viewModel.browsing
+        let server = ActiveServer(sessionFactory: factory)
+        server.follow(first, pollsAutomatically: false)
+        let browsing = server.browsing
         browsing.searchQuery = "Ubuntu"
         browsing.activeSortOption = .name
         browsing.activeCategoryFilter = "OS"
-        viewModel.configure(with: first, sessionFactory: factory)
+        first.lastUpdated = .now.addingTimeInterval(1) // an edit follows the same server again
+        server.follow(first, pollsAutomatically: false)
         #expect(browsing.activeCategoryFilter == "OS")
-        viewModel.configure(with: second, sessionFactory: factory)
-        #expect(viewModel.browsing === browsing)
+        server.follow(second, pollsAutomatically: false)
+        #expect(server.browsing === browsing)
         #expect(!browsing.hasActiveFilters)
         #expect(browsing.searchQuery == "Ubuntu")
         #expect(browsing.activeSortOption == .name)
-        viewModel.torrents = [Torrent(name: "Ubuntu", state: .pausedDL, progress: 0, size: 1)]
+        browsing.torrents = [Torrent(name: "Ubuntu", state: .pausedDL, progress: 0, size: 1)]
         #expect(browsing.filteredTorrents.count == 1)
     }
 

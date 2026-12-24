@@ -7,20 +7,19 @@ import SwiftUI
 
 struct IPhoneTabView: View {
     @Binding var selectedTab: RootView.Tab
-    @Bindable var torrentVM: TorrentListViewModel
-    @Bindable var profilesVM: ServerProfilesViewModel
+    let activeServer: ActiveServer
     @Binding var showAddServer: Bool
 
     var body: some View {
         TabView(selection: $selectedTab) {
             NavigationStack {
-                TorrentListView(torrentVM: torrentVM)
+                TorrentListView(activeServer: activeServer)
             }
             .tag(RootView.Tab.torrents)
             .tabItem { RootView.Tab.torrents.label }
 
             NavigationStack {
-                ServerListView(profilesVM: profilesVM, isShowingAddServer: $showAddServer)
+                ServerListView(activeServer: activeServer, isShowingAddServer: $showAddServer)
             }
             .tag(RootView.Tab.servers)
             .tabItem { RootView.Tab.servers.label }

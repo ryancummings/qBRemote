@@ -19,12 +19,12 @@ struct AddTorrentSessionTests {
             return request.value(forHTTPHeaderField: "Cookie") == "SID=fresh"
                 ? (200, "Ok.", [:]) : (403, "", [:])
         }
-        let list = TorrentListViewModel()
-        list.configure(with: profile, sessionFactory: QBServerSessionFactory(makeService: { url, allowUntrustedSSL in
+        let activeServer = ActiveServer(sessionFactory: QBServerSessionFactory(makeService: { url, allowUntrustedSSL in
             QBittorrentAPIService(baseURL: url, allowUntrustedSSL: allowUntrustedSSL, transport: transport)
         }, credentials: credentials))
+        activeServer.follow(profile, pollsAutomatically: false)
         let model = AddTorrentViewModel()
-        model.configure(session: try #require(list.serverSession))
+        model.configure(session: try #require(activeServer.serverSession))
         model.magnetURL = " \(url) "
         model.savePath = "/downloads/new folder"
         await model.submit()
@@ -35,7 +35,7 @@ struct AddTorrentSessionTests {
         #expect(additions.last?.httpBody == additions.first?.httpBody)
         #expect(transport.requests.filter { $0.url?.path == "/api/v2/auth/login" }.count == 1)
         #expect(credentials.cookies[profile.id] == "fresh")
-        #expect(list.activeProfileId == profile.id)
+        #expect(activeServer.profileID == profile.id)
     }
 
     @Test("An external file addition uses an inactive profile and recovers when authentication expires")
