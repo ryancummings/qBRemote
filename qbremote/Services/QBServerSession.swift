@@ -125,6 +125,8 @@ final class QBServerSession {
     /// login does not count: it concerns one operation, such as a move to a protected folder.
     /// Automatic work must then wait, because repeated bad logins can get the IP address banned.
     private(set) var isLoginRejected = false
+    /// Counts rejections, so that a workflow can tell whether its own attempt was rejected.
+    private(set) var loginRejections = 0
 
     private let profileID: UUID
     private let username: String
@@ -258,6 +260,7 @@ final class QBServerSession {
 
     private func recordRejectedLogin(_ error: any Error) {
         isLoginRejected = true
+        loginRejections += 1
         failureRevision += 1
         connectionStatus = .error(error.localizedDescription)
     }

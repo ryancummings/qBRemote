@@ -29,8 +29,8 @@ struct ServerPreferencesView: View {
                 if viewModel.isLoading {
                     ProgressView("Loading preferences...")
                         .frame(maxWidth: .infinity, alignment: .center)
-                } else if viewModel.preferences != nil {
-                    preferencesForm
+                } else if let draft = Binding($viewModel.draft) {
+                    preferencesForm(draft)
                 }
             }
             .navigationTitle("Server Config")
@@ -41,6 +41,7 @@ struct ServerPreferencesView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        guard viewModel.validate() else { return }
                         if viewModel.hasConnectionSettingsChanged {
                             showConnectivityWarning = true
                         } else {
@@ -82,29 +83,27 @@ struct ServerPreferencesView: View {
     }
 
     @ViewBuilder
-    private var preferencesForm: some View {
+    private func preferencesForm(_ draft: Binding<ServerPreferencesDraft>) -> some View {
+        let values = draft.values
         // Connection
         Section("Connection") {
-            TextField("Listen Port", text: $viewModel.listenPortString)
+            TextField("Listen Port", text: draft.listenPort)
                 .keyboardType(.numberPad)
             
-            Toggle("Use UPnP / NAT-PMP port forwarding from my router", isOn: Binding(
-                get: { viewModel.preferences?.upnp ?? false },
-                set: { viewModel.preferences?.upnp = $0 }
-            ))
+            Toggle("Use UPnP / NAT-PMP port forwarding from my router", isOn: values.upnp.replacingNil(with: false))
         }
         
         // Speed Limits
         Section("Global Speed Limits (0 = ∞)") {
             HStack {
                 Text("Download:")
-                TextField("0", text: $viewModel.dlLimitKBString)
+                TextField("0", text: draft.downloadLimit)
                     .keyboardType(.numberPad)
                 Text("KB/s")
             }
             HStack {
                 Text("Upload:")
-                TextField("0", text: $viewModel.upLimitKBString)
+                TextField("0", text: draft.uploadLimit)
                     .keyboardType(.numberPad)
                 Text("KB/s")
             }
@@ -112,44 +111,14 @@ struct ServerPreferencesView: View {
         
         // Alternative Rate Limits
         Section("Alternative Rate Limits") {
-            Toggle("Schedule Alt Limits", isOn: Binding(
-                get: { viewModel.preferences?.scheduler_enabled ?? false },
-                set: { viewModel.preferences?.scheduler_enabled = $0 }
-            ))
+            Toggle("Schedule Alt Limits", isOn: values.scheduler_enabled.replacingNil(with: false))
             
-            if viewModel.preferences?.scheduler_enabled == true {
-                DatePicker("From", selection: Binding(
-                    get: {
-                        var components = DateComponents()
-                        components.hour = viewModel.preferences?.schedule_from_hour ?? 8
-                        components.minute = viewModel.preferences?.schedule_from_min ?? 0
-                        return Calendar.current.date(from: components) ?? Date()
-                    },
-                    set: { date in
-                        let components = Calendar.current.dateComponents([.hour, .minute], from: date)
-                        viewModel.preferences?.schedule_from_hour = components.hour
-                        viewModel.preferences?.schedule_from_min = components.minute
-                    }
-                ), displayedComponents: .hourAndMinute)
+            if values.scheduler_enabled.wrappedValue == true {
+                DatePicker("From", selection: Self.time(values.schedule_from_hour, values.schedule_from_min, defaultHour: 8), displayedComponents: .hourAndMinute)
                 
-                DatePicker("To", selection: Binding(
-                    get: {
-                        var components = DateComponents()
-                        components.hour = viewModel.preferences?.schedule_to_hour ?? 20
-                        components.minute = viewModel.preferences?.schedule_to_min ?? 0
-                        return Calendar.current.date(from: components) ?? Date()
-                    },
-                    set: { date in
-                        let components = Calendar.current.dateComponents([.hour, .minute], from: date)
-                        viewModel.preferences?.schedule_to_hour = components.hour
-                        viewModel.preferences?.schedule_to_min = components.minute
-                    }
-                ), displayedComponents: .hourAndMinute)
+                DatePicker("To", selection: Self.time(values.schedule_to_hour, values.schedule_to_min, defaultHour: 20), displayedComponents: .hourAndMinute)
                 
-                Picker("Days", selection: Binding(
-                    get: { viewModel.preferences?.schedule_days ?? 0 },
-                    set: { viewModel.preferences?.schedule_days = $0 }
-                )) {
+                Picker("Days", selection: values.schedule_days.replacingNil(with: 0)) {
                     Text("Everyday").tag(0)
                     Text("Weekday").tag(1)
                     Text("Weekend").tag(2)
@@ -165,13 +134,13 @@ struct ServerPreferencesView: View {
             
             HStack {
                 Text("Download:")
-                TextField("∞", text: $viewModel.altDlLimitKBString)
+                TextField("∞", text: draft.altDownloadLimit)
                     .keyboardType(.numberPad)
                 Text("KB/s")
             }
             HStack {
                 Text("Upload:")
-                TextField("∞", text: $viewModel.altUpLimitKBString)
+                TextField("∞", text: draft.altUploadLimit)
                     .keyboardType(.numberPad)
                 Text("KB/s")
             }
@@ -179,13 +148,10 @@ struct ServerPreferencesView: View {
         
         // Web UI
         Section(content: {
-            TextField("Web UI Port", text: $viewModel.webUIPortString)
+            TextField("Web UI Port", text: draft.webUIPort)
                 .keyboardType(.numberPad)
             
-            Toggle("Use HTTPS instead of HTTP", isOn: Binding(
-                get: { viewModel.preferences?.use_https ?? false },
-                set: { viewModel.preferences?.use_https = $0 }
-            ))
+            Toggle("Use HTTPS instead of HTTP", isOn: values.use_https.replacingNil(with: false))
         }, header: {
             Text("Web UI")
         }, footer: {
@@ -198,23 +164,11 @@ struct ServerPreferencesView: View {
         
         // BitTorrent
         Section("BitTorrent") {
-            Toggle("Enable DHT (decentralized network)", isOn: Binding(
-                get: { viewModel.preferences?.dht ?? false },
-                set: { viewModel.preferences?.dht = $0 }
-            ))
-            Toggle("Enable PeX (Peer Exchange)", isOn: Binding(
-                get: { viewModel.preferences?.pex ?? false },
-                set: { viewModel.preferences?.pex = $0 }
-            ))
-            Toggle("Enable Local Peer Discovery", isOn: Binding(
-                get: { viewModel.preferences?.lpd ?? false },
-                set: { viewModel.preferences?.lpd = $0 }
-            ))
+            Toggle("Enable DHT (decentralized network)", isOn: values.dht.replacingNil(with: false))
+            Toggle("Enable PeX (Peer Exchange)", isOn: values.pex.replacingNil(with: false))
+            Toggle("Enable Local Peer Discovery", isOn: values.lpd.replacingNil(with: false))
             
-            Picker("Encryption Mode", selection: Binding(
-                get: { viewModel.preferences?.encryption ?? 0 },
-                set: { viewModel.preferences?.encryption = $0 }
-            )) {
+            Picker("Encryption Mode", selection: values.encryption.replacingNil(with: 0)) {
                 Text("Prefer Encryption").tag(0)
                 Text("Force on").tag(1)
                 Text("Force off").tag(2)
@@ -225,21 +179,33 @@ struct ServerPreferencesView: View {
         Section("Downloads") {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Downloads Directory").font(.caption).foregroundStyle(.secondary)
-                TextField("Default Save Path", text: Binding(
-                    get: { viewModel.preferences?.save_path ?? "" },
-                    set: { viewModel.preferences?.save_path = $0 }
-                ))
+                TextField("Default Save Path", text: values.save_path.replacingNil(with: ""))
             }
             
-            Toggle("Append .!qB extension to incomplete files", isOn: Binding(
-                get: { viewModel.preferences?.append_extension ?? false },
-                set: { viewModel.preferences?.append_extension = $0 }
-            ))
+            Toggle("Append .!qB extension to incomplete files", isOn: values.append_extension.replacingNil(with: false))
             
-            Toggle("Pre-allocate disk space for all files", isOn: Binding(
-                get: { viewModel.preferences?.preallocate_all ?? false },
-                set: { viewModel.preferences?.preallocate_all = $0 }
-            ))
+            Toggle("Pre-allocate disk space for all files", isOn: values.preallocate_all.replacingNil(with: false))
         }
+    }
+    /// Joins the server's separate hour and minute into one date for a picker.
+    private static func time(_ hour: Binding<Int?>, _ minute: Binding<Int?>, defaultHour: Int) -> Binding<Date> {
+        Binding(
+            get: {
+                let components = DateComponents(hour: hour.wrappedValue ?? defaultHour, minute: minute.wrappedValue ?? 0)
+                return Calendar.current.date(from: components) ?? Date()
+            },
+            set: { date in
+                let components = Calendar.current.dateComponents([.hour, .minute], from: date)
+                hour.wrappedValue = components.hour
+                minute.wrappedValue = components.minute
+            }
+        )
+    }
+}
+
+private extension Binding {
+    /// Shows a setting that the server did not report as `value`, without changing it.
+    func replacingNil<Wrapped: Sendable>(with value: Wrapped) -> Binding<Wrapped> where Value == Wrapped? {
+        Binding<Wrapped>(get: { wrappedValue ?? value }, set: { wrappedValue = $0 })
     }
 }

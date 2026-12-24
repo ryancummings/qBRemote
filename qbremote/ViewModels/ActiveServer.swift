@@ -161,9 +161,13 @@ final class ActiveServer {
             if error == nil, case .error(let message) = session.connectionStatus { error = message }
             return
         }
+        let rejections = session.loginRejections
         let isJudged = await refresh()
         // After a network failure the server has not judged the login yet, so the retry stays open.
-        if isJudged, serverSession === session { mayRetryLogin = false }
+        // A cancelled refresh can still have had its login rejected.
+        if serverSession === session, isJudged || session.loginRejections > rejections {
+            mayRetryLogin = false
+        }
     }
 
     /// Refreshes now, even after a rejected login. Use this for a request from the user.

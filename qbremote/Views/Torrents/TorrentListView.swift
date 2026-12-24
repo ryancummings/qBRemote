@@ -106,9 +106,9 @@ struct TorrentListView: View {
         }
         .sheet(isPresented: $showAddTorrent) {
             NavigationStack {
-                AddTorrentView(session: activeServer.serverSession) {
+                AddTorrentView(session: activeServer.serverSession, onAdded: {
                     Task { await activeServer.refresh() }
-                }
+                })
             }
             .presentationDragIndicator(.visible)
             .presentationSizing(.form)

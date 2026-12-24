@@ -41,7 +41,7 @@ struct SessionWorkflowBoundaryTests {
         let preferences = ServerPreferencesViewModel()
         preferences.configure(with: profile, context: container.mainContext, sessionFactory: factory)
         await preferences.loadPreferences()
-        #expect(preferences.preferences?.web_ui_port == 9443)
+        #expect(preferences.draft?.original.web_ui_port == 9443)
         #expect(created == 3)
         #expect(credentials.cookies[profile.id] == "saved")
     }
