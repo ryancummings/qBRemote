@@ -3,6 +3,10 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
+# One Apple build at a time across this Mac's sessions, where host-lock is installed.
+host_lock=$(command -v host-lock || echo "$HOME/.local/bin/host-lock")
+if [[ -x $host_lock ]] && ! "$host_lock" --held apple; then exec "$host_lock" apple -- bash scripts/run-snapshot-tests.sh "$@"; fi
+
 SNAPSHOT_RUNTIME="26.5"
 
 if ! xcrun simctl list runtimes | grep -q "iOS ${SNAPSHOT_RUNTIME}"; then
