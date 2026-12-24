@@ -122,7 +122,7 @@ View
 
 A server session controls access to one saved server profile.
 It restores cookies, shares login attempts, and retries a rejected request once.
-`TorrentListViewModel` schedules repeated refreshes and runs torrent actions.
+`ActiveServer` follows the active server profile. It schedules repeated refreshes, reports the connection status, and runs torrent actions.
 Files opened from another app can target a different profile without changing the active server.
 
 `ServerProfile` stores configuration without secrets. `KeychainService` stores passwords and cookies under each profile's unique ID.

@@ -16,6 +16,18 @@ struct KeychainProfileCredentials: ServerProfileCredentials {
     func setCookie(_ value: String?, for id: UUID) throws { try KeychainService.writeCookie(value, for: id) }
 }
 
+enum ConnectionTestResult {
+    case idle
+    case testing
+    case success(String)
+    case failure(String)
+
+    var isSuccess: Bool {
+        if case .success = self { return true }
+        return false
+    }
+}
+
 @Observable
 final class ServerProfileDraft {
     var name = ""

@@ -153,32 +153,23 @@ enum SnapshotFixtures {
 
     // MARK: - View Models
 
-    /// A list view model seeded to a connected, fully-loaded state — no
-    /// service attached, so nothing polls or mutates during the snapshot.
+    /// An active server that shows a connected, fully loaded state. It does not
+    /// poll, so nothing refreshes or changes during the snapshot.
     @MainActor
-    static func listViewModel(torrents: [Torrent]? = nil) -> TorrentListViewModel {
-        let viewModel = TorrentListViewModel()
-        viewModel.torrents = torrents ?? Self.torrents()
-        viewModel.stats = stats()
-        viewModel.connectionStatus = .connected
-        viewModel.activeServerName = "Home Server"
-        viewModel.activeServerURL = "http://192.168.1.100:8080"
-        viewModel.isLoading = false
-        return viewModel
+    static func activeServer(
+        torrents: [Torrent]? = nil,
+        stats: GlobalStats? = Self.stats(),
+        status: ConnectionStatus = .connected
+    ) -> ActiveServer {
+        let activeServer = ActiveServer(sessionFactory: sessionFactory)
+        activeServer.follow(serverProfiles().first, pollsAutomatically: false)
+        activeServer.showFixture(torrents: torrents ?? Self.torrents(), stats: stats, status: status)
+        return activeServer
     }
 
     /// Detail-screen subjects.
     static var downloadingTorrent: Torrent { torrents()[0] }
     static var pausedTorrent: Torrent { torrents()[3] }
-
-    @MainActor
-    static func profilesViewModel() -> ServerProfilesViewModel {
-        let viewModel = ServerProfilesViewModel()
-        // `.connected` short-circuits ServerListView's onAppear connection
-        // check (it only fires while `.idle`), keeping snapshots network-free.
-        viewModel.activeConnectionStatus = .connected
-        return viewModel
-    }
 
     // MARK: - Server Profiles
 

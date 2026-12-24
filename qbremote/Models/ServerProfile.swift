@@ -46,6 +46,8 @@ final class ServerProfile {
         self.allowUntrustedSSL = allowUntrustedSSL
     }
 
+    var displayName: String { name.isEmpty ? host : name }
+
     var baseURL: URL? {
         QBServerURL.make(host: host, port: port, useHTTPS: useHTTPS)
     }

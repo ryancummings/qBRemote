@@ -22,7 +22,7 @@ extension SnapshotSuite {
             assertScreenSnapshot(
                 NavigationStack {
                     ServerListView(
-                        profilesVM: SnapshotFixtures.profilesViewModel(),
+                        activeServer: SnapshotFixtures.activeServer(),
                         isShowingAddServer: .constant(false)
                     )
                 }
@@ -36,7 +36,7 @@ extension SnapshotSuite {
             assertScreenSnapshot(
                 NavigationStack {
                     ServerListView(
-                        profilesVM: SnapshotFixtures.profilesViewModel(),
+                        activeServer: SnapshotFixtures.activeServer(),
                         isShowingAddServer: .constant(false)
                     )
                 }

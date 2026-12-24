@@ -16,6 +16,14 @@ enum QBError: LocalizedError {
     case decodingFailed(String)
     case networkError(Error)
 
+    /// The server refused the credentials, so repeating the request without a change will fail again.
+    var isLoginRejection: Bool {
+        switch self {
+        case .unauthorized, .forbidden, .loginFailed:                       return true
+        case .invalidURL, .requestFailed, .decodingFailed, .networkError: return false
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .invalidURL:               return "Invalid server URL. Check the host and port."

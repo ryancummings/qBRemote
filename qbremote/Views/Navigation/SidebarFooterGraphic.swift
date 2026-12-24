@@ -6,8 +6,7 @@
 import SwiftUI
 
 struct SidebarFooterGraphic: View {
-    var torrentVM: TorrentListViewModel
-    var activeProfile: ServerProfile?
+    let activeServer: ActiveServer
 
     @State private var rotation: Double = 0
     @Environment(\.colorScheme) private var colorScheme
@@ -27,10 +26,10 @@ struct SidebarFooterGraphic: View {
                     .foregroundStyle(statusColor)
                 
                 // Status Overlay
-                if torrentVM.connectionStatus == .connecting {
+                if activeServer.connectionStatus == .connecting {
                     Circle()
                         .trim(from: 0, to: 0.15)
-                        .stroke(Color.yellow, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .stroke(statusColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .frame(width: 110, height: 110)
                         .rotationEffect(.degrees(rotation))
                         .onAppear {
@@ -38,15 +37,9 @@ struct SidebarFooterGraphic: View {
                                 rotation = 360
                             }
                         }
-                } else if torrentVM.connectionStatus == .connected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.system(size: 26))
-                        .background(Circle().fill(Color(uiColor: .systemBackground)))
-                        .offset(x: 35, y: 35)
                 } else {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.red)
+                    Image(systemName: activeServer.connectionStatus.systemImage)
+                        .foregroundStyle(statusColor)
                         .font(.system(size: 26))
                         .background(Circle().fill(Color(uiColor: .systemBackground)))
                         .offset(x: 35, y: 35)
@@ -55,27 +48,19 @@ struct SidebarFooterGraphic: View {
             .padding(.top, 24)
             
             VStack(spacing: 8) {
-                if let profile = activeProfile {
-                    Text(profile.name.isEmpty ? "Connected" : profile.name)
-                        .font(.title2)
-                        .fontWeight(.bold)
-                        .foregroundStyle(statusColor)
-                        .lineLimit(1)
-                } else {
-                    Text("No server")
-                        .font(.title2)
-                        .fontWeight(.bold)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                
-                Text(torrentVM.connectionStatus.label)
+                Text(activeServer.name.isEmpty ? "No server" : activeServer.name)
+                    .font(.title2)
+                    .fontWeight(.bold)
+                    .foregroundStyle(activeServer.name.isEmpty ? .secondary : statusColor)
+                    .lineLimit(1)
+
+                Text(activeServer.connectionStatus.label)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             
-            if torrentVM.connectionStatus == .connected, let stats = torrentVM.stats {
+            if activeServer.connectionStatus == .connected, let stats = activeServer.stats {
                 HStack(spacing: 16) {
                     Label(stats.downloadSpeed.speedString, systemImage: "arrow.down")
                         .foregroundStyle(.blue)
@@ -99,11 +84,5 @@ struct SidebarFooterGraphic: View {
         )
     }
     
-    private var statusColor: Color {
-        switch torrentVM.connectionStatus {
-        case .connecting: return .yellow
-        case .connected: return .green
-        case .error: return .red
-        }
-    }
+    private var statusColor: Color { activeServer.connectionStatus.color }
 }

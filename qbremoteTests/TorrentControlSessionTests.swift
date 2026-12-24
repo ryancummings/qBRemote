@@ -25,13 +25,13 @@ struct TorrentControlSessionTests {
             }
         }
 
-        func perform(on viewModel: TorrentListViewModel, torrent: Torrent) async {
+        func perform(on server: ActiveServer, torrent: Torrent) async {
             switch self {
-            case .move:        await viewModel.move(torrent: torrent, to: "/downloads")
-            case .pause:       await viewModel.pause(torrent: torrent)
-            case .resume:      await viewModel.resume(torrent: torrent)
-            case .delete:      await viewModel.delete(torrent: torrent)
-            case .deleteFiles: await viewModel.delete(torrent: torrent, deleteFiles: true)
+            case .move:        await server.move(torrent: torrent, to: "/downloads")
+            case .pause:       await server.pause(torrent: torrent)
+            case .resume:      await server.resume(torrent: torrent)
+            case .delete:      await server.delete(torrent: torrent)
+            case .deleteFiles: await server.delete(torrent: torrent, deleteFiles: true)
             }
         }
     }
@@ -74,14 +74,18 @@ struct TorrentControlSessionTests {
         let credentials = MemorySessionCredentials()
         credentials.passwords[profile.id] = "secret"
         credentials.cookies[profile.id] = "saved"
-        let viewModel = TorrentListViewModel()
+        let transport = SessionTransport { _ in (200, "", [:]) }
+        let server = ActiveServer(sessionFactory: QBServerSessionFactory(makeService: { url, allowUntrustedSSL in
+            QBittorrentAPIService(baseURL: url, allowUntrustedSSL: allowUntrustedSSL, transport: transport)
+        }, credentials: credentials))
+        server.follow(profile, pollsAutomatically: false)
         let torrent = Torrent(hash: "target", name: "Target", state: .downloading, progress: 0, size: 100)
         var mutations = 0
         var logins = 0
         var refreshes = 0
-        let transport = SessionTransport { request in
+        transport.handler = { request in
             #expect(request.url?.host == "selected.local")
-            #expect(viewModel.pendingHashes == [torrent.hash])
+            #expect(server.pendingHashes == [torrent.hash])
             if request.url?.path == "/api/v2/auth/login" {
                 logins += 1
                 return (200, "Ok.", ["Set-Cookie": "SID=fresh; Path=/"])
@@ -99,15 +103,12 @@ struct TorrentControlSessionTests {
             }
             return (200, "{\"dl_info_speed\":12,\"up_info_speed\":3,\"dl_info_data\":100,\"up_info_data\":20}", [:])
         }
-        viewModel.configure(with: profile, sessionFactory: QBServerSessionFactory(makeService: { url, allowUntrustedSSL in
-            QBittorrentAPIService(baseURL: url, allowUntrustedSSL: allowUntrustedSSL, transport: transport)
-        }, credentials: credentials))
-        await control.perform(on: viewModel, torrent: torrent)
+        await control.perform(on: server, torrent: torrent)
         #expect(mutations == expectedMutations)
         #expect(logins == expectedLogins)
         #expect(refreshes == 1)
-        #expect(viewModel.pendingHashes.isEmpty)
-        #expect(viewModel.lastUpdated != nil)
-        #expect(viewModel.stats?.downloadSpeed == 12)
+        #expect(server.pendingHashes.isEmpty)
+        #expect(server.lastUpdated != nil)
+        #expect(server.stats?.downloadSpeed == 12)
     }
 }
