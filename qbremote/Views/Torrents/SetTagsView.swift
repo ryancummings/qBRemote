@@ -2,149 +2,92 @@
 //  SetTagsView.swift
 //  qbremote
 //
-//
 
 import SwiftUI
 
 struct SetTagsView: View {
-    let session: QBServerSession?
-    let torrentHash: String
-    let currentTags: String
-    let onSuccess: () -> Void
+    private let onSuccess: () -> Void
+    @State private var edit: TagEdit
+    @State private var newTag = ""
+    @State private var editor: TorrentEditor
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var viewModel = SetTagsViewModel()
-
-    var body: some View {
-        NavigationStack {
-            List {
-                // MARK: Current Tags
-                Section {
-                    if viewModel.currentTags.isEmpty {
-                        Text("No tags set.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        // Display current tags with delete button
-                        ForEach(Array(viewModel.currentTags).sorted(), id: \.self) { tag in
-                            HStack {
-                                Text(tag)
-                                Spacer()
-                                Button {
-                                    viewModel.removeTag(tag)
-                                } label: {
-                                    Image(systemName: "minus.circle.fill")
-                                        .foregroundColor(.red)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Current Tags")
-                }
-                
-                // MARK: Add Tag Input
-                Section {
-                    HStack {
-                        TextField("New Tag", text: $viewModel.inputText)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .onSubmit {
-                                viewModel.addTag(viewModel.inputText)
-                            }
-                        
-                        Button {
-                            viewModel.addTag(viewModel.inputText)
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .foregroundColor(viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .accentColor)
-                        }
-                        .disabled(viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .buttonStyle(.plain)
-                    }
-                    
-                    let filteredSuggestions = viewModel.tagSuggestions.filter { suggestion in
-                        if viewModel.currentTags.contains(suggestion) { return false }
-                        if viewModel.inputText.isEmpty { return true }
-                        return suggestion.localizedCaseInsensitiveContains(viewModel.inputText)
-                    }
-                    
-                    if !filteredSuggestions.isEmpty {
-                        ForEach(filteredSuggestions, id: \.self) { suggestion in
-                            Button {
-                                viewModel.addTag(suggestion)
-                            } label: {
-                                HStack {
-                                    Text(suggestion)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                        .foregroundColor(.primary)
-                                    Spacer()
-                                    Image(systemName: "plus.circle")
-                                        .foregroundColor(.secondary)
-                                        .imageScale(.small)
-                                }
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Add Tag")
-                } footer: {
-                    Text("Select an existing tag or type a new one to assign it to the torrent.")
-                }
-
-                // MARK: Submit State Feedback
-                switch viewModel.submissionState {
-                case .success:
-                    Section {
-                        Label("Tags updated successfully!", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    }
-                case .failure(let msg):
-                    Section {
-                        Label(msg, systemImage: "xmark.circle.fill")
-                            .foregroundStyle(.red)
-                    }
-                default:
-                    EmptyView()
-                }
-            }
-            .navigationTitle("Manage Tags")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if case .submitting = viewModel.submissionState {
-                        ProgressView()
-                    } else {
-                        Button("Apply") { submit() }
-                    }
-                }
-            }
-        }
-        .onAppear {
-            if let session {
-                viewModel.configure(session: session, torrentHash: torrentHash, currentTagsString: currentTags)
-                Task {
-                    await viewModel.loadTagSuggestions()
-                }
-            }
-        }
-        .presentationSizing(.form)
+    init(torrent: Torrent, session: QBServerSession?, activeServer: ActiveServer, onSuccess: @escaping () -> Void) {
+        self.onSuccess = onSuccess
+        self._edit = State(initialValue: TagEdit(tags: torrent.tagSet))
+        self._editor = State(initialValue: TorrentEditor(activeServer: activeServer, session: session, torrentHash: torrent.hash))
     }
 
-    // MARK: - Helpers
+    private var isNewTagEmpty: Bool {
+        newTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
-    private func submit() {
-        Task {
-            await viewModel.submit()
-            if case .success = viewModel.submissionState {
-                onSuccess()
-                try? await Task.sleep(for: .seconds(0.6))
-                dismiss()
+    private var suggestions: [String] {
+        editor.suggestions.filter { suggestion in
+            !edit.tags.contains(suggestion)
+                && (newTag.isEmpty || suggestion.localizedCaseInsensitiveContains(newTag))
+        }
+    }
+
+    var body: some View {
+        SubmissionSheet(
+            title: "Manage Tags",
+            successMessage: "Tags updated successfully!",
+            state: editor.state,
+            submit: { await editor.submit(edit.action) },
+            onSuccess: onSuccess
+        ) {
+            // MARK: Current Tags
+            Section("Current Tags") {
+                if edit.tags.isEmpty {
+                    Text("No tags set.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(edit.tags.sorted(), id: \.self) { tag in
+                        HStack {
+                            Text(tag)
+                            Spacer()
+                            Button {
+                                edit.remove(tag)
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .foregroundColor(.red)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            // MARK: Add Tag
+            Section {
+                HStack {
+                    TextField("New Tag", text: $newTag)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onSubmit { add(newTag) }
+
+                    Button {
+                        add(newTag)
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .foregroundColor(isNewTagEmpty ? .secondary : .accentColor)
+                    }
+                    .disabled(isNewTagEmpty)
+                    .buttonStyle(.plain)
+                }
+
+                SuggestionRows(suggestions: suggestions, icon: "plus.circle", onPick: add)
+            } header: {
+                Text("Add Tag")
+            } footer: {
+                Text("Select an existing tag or type a new one to assign it to the torrent.")
             }
         }
+        .task { await editor.loadSuggestions(TorrentSuggestions.tags) }
+    }
+
+    private func add(_ tag: String) {
+        edit.add(tag)
+        newTag = ""
     }
 }

@@ -11,10 +11,6 @@ enum AddTorrentMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-enum AddTorrentState {
-    case idle, submitting, success, failure(String)
-}
-
 @Observable
 final class AddTorrentViewModel {
 
@@ -23,7 +19,7 @@ final class AddTorrentViewModel {
     var savePath: String = ""
     var selectedFileData: Data?
     var selectedFilename: String?
-    var submissionState: AddTorrentState = .idle
+    var submissionState: SubmissionState = .idle
     var savePathSuggestions: [String] = []
 
     private var session: QBServerSession?
@@ -58,36 +54,7 @@ final class AddTorrentViewModel {
 
     func loadSavePathSuggestions() async {
         guard let session else { return }
-        
-        var suggestions: Set<String> = []
-        
-        let defaultPathTask = await session.runUnlessRejected(.defaultSavePath)
-        let categoriesTask = await session.runUnlessRejected(.torrentCategories)
-        let torrentsTask = await session.runUnlessRejected(.torrents())
-        
-        let (defaultPath, categories, torrents) = (
-            defaultPathTask ?? "",
-            categoriesTask ?? [:],
-            torrentsTask ?? []
-        )
-        
-        if !defaultPath.isEmpty {
-            suggestions.insert(defaultPath)
-        }
-        
-        for category in categories.values {
-            if !category.savePath.isEmpty {
-                suggestions.insert(category.savePath)
-            }
-        }
-        
-        for torrent in torrents {
-            if !torrent.savePath.isEmpty {
-                suggestions.insert(torrent.savePath)
-            }
-        }
-        
-        self.savePathSuggestions = Array(suggestions).sorted(by: { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
+        savePathSuggestions = await TorrentSuggestions.savePaths(from: session)
     }
 
     func submit() async {
@@ -108,8 +75,6 @@ final class AddTorrentViewModel {
                 try await session.run(.addTorrentByData(data, filename: name, savePath: savePath))
             }
             submissionState = .success
-        } catch let err as QBError {
-            submissionState = .failure(err.errorDescription ?? "Unknown error")
         } catch {
             submissionState = .failure(error.localizedDescription)
         }

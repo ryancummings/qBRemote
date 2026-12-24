@@ -169,6 +169,57 @@ struct ActiveServerTests {
         #expect(server.serverSession?.isLoginRejected == false)
     }
 
+    @Test("An operation that stays forbidden after a good login does not stop polling")
+    func forbiddenOperation() async throws {
+        let profile = fastProfile()
+        let credentials = MemorySessionCredentials()
+        credentials.passwords[profile.id] = "secret"
+        let transport = SessionTransport { request in
+            switch request.url?.lastPathComponent {
+            case "login":       return (200, "Ok.", ["Set-Cookie": "SID=fresh; Path=/"])
+            case "setLocation": return (403, "", [:])
+            default:            return reply(to: request)
+            }
+        }
+        let server = makeServer(transport, credentials)
+        server.follow(profile)
+        try await eventually { server.lastUpdated != nil }
+        let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+        await editor.submit(.move(to: "/protected"))
+        guard case .failure = editor.state else { Issue.record("The move should fail"); return }
+        #expect(server.serverSession?.isLoginRejected == false)
+        let requests = transport.requests.count
+        try await eventually { transport.requests.count >= requests + 6 }
+        try await eventually { server.connectionStatus == .connected && server.error == nil }
+    }
+
+    @Test("A rejected login counts even when its refresh was cancelled")
+    func cancelledRejection() async throws {
+        let started = SessionGate()
+        let finish = SessionGate()
+        let profile = fastProfile()
+        let credentials = MemorySessionCredentials()
+        credentials.passwords[profile.id] = "wrong"
+        var logins = 0
+        let transport = SessionTransport { request in
+            guard request.url?.path == "/api/v2/auth/login" else { return (403, "", [:]) }
+            logins += 1
+            started.open()
+            await finish.wait()
+            return (200, "Fails.", [:])
+        }
+        let server = makeServer(transport, credentials)
+        server.follow(profile)
+        await started.wait()
+        server.scenePhaseChanged(to: .inactive)
+        finish.open()
+        try await eventually { server.serverSession?.isLoginRejected == true }
+        server.scenePhaseChanged(to: .active)
+        try await eventually { server.error != nil }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(logins == 1)
+    }
+
     @Test("A login that another workflow finds rejected also stops polling")
     func rejectedLoginInSheet() async throws {
         let profile = ServerProfile(host: "localhost", pollingInterval: 0.2)
@@ -185,9 +236,8 @@ struct ActiveServerTests {
             logins += 1
             return (200, "Fails.", [:])
         }
-        let move = MoveTorrentViewModel()
-        move.configure(session: try #require(server.serverSession), torrentHash: "hash", currentPath: "/old")
-        await move.submit()
+        let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+        await editor.submit(.move(to: "/new"))
         #expect(logins == 1)
         // The next poll shows the error without a request.
         try await eventually { server.error != nil }

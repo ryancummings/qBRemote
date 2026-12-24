@@ -15,6 +15,7 @@ Start with these files:
 - `qbremote/Services/QBServerSessionFactory.swift` creates a session for each profile and tests unsaved connection values.
 - `qbremote/Services/QBittorrentAPIService.swift` builds requests, decodes responses, and defines `QBError`. `QBittorrentTransport.swift` sends requests.
 - `qbremote/ViewModels/ActiveServer.swift` follows the active server profile. It owns the profile choice, polling, retries, connection status, and torrent actions. Polling means fetching updates at regular intervals.
+- `qbremote/ViewModels/TorrentAction.swift` lists every change to a torrent and its API operations. `ActiveServer.perform` runs them, and `TorrentEditor.swift` runs the edit sheets.
 - `qbremote/ViewModels/ServerProfileDraft.swift` edits profile values, tests connections, and saves profiles and credentials together.
 - `qbremote/ViewModels/TorrentBrowsing.swift` applies search, filters, and sorting to the local torrent list.
 
@@ -47,6 +48,7 @@ SwiftUI view
 - Obtain a session for the selected profile through `QBServerSessionFactory`. Create sessions for each workflow. Do not use a global session registry.
 - Test profile drafts through the factory without reading or writing saved profiles or credentials. Save only through the draft's explicit save action.
 - If a profile save fails, restore the previous credentials. Build URLs through `QBServerURL` for saved profiles and connection tests.
+- Run every torrent change through `ActiveServer.start` or `ActiveServer.perform`, so that it marks the torrent as pending, reports the error, and refreshes the list.
 - Keep browsing rules in `TorrentBrowsing`. Preserve search, status, sorting, and tag-match mode when changing servers.
 - Reset category, tags, location, and tracker only on an actual server change or explicit clear. Polling must retain selected values that disappear.
 - Send the `Referer` header and the manual `SID` cookie with authenticated requests.

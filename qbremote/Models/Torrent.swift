@@ -67,6 +67,8 @@ nonisolated enum TorrentState: String, Decodable {
         }
     }
 
+    var isPaused: Bool { filter == .paused }
+
     var filter: TorrentFilter {
         switch self {
         case .downloading, .stalledDL:                           return .downloading
@@ -167,6 +169,11 @@ nonisolated struct Torrent: Identifiable, Decodable {
     var uploaded: Int
 
     var id: String { hash }
+
+    /// `tags` arrives as one comma-separated string.
+    var tagSet: Set<String> {
+        Set(tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+    }
 
     var progressPercent: Double { min(max(progress, 0), 1) }
 

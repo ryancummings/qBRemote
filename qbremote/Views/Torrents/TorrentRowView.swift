@@ -9,10 +9,6 @@ struct TorrentRowView: View {
     let torrent: Torrent
     let isPending: Bool
 
-    private var isPaused: Bool {
-        [TorrentState.pausedDL, .pausedUP, .stoppedDL, .stoppedUP].contains(torrent.state)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             // Name + State badge / spinner
@@ -52,7 +48,7 @@ struct TorrentRowView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                if !isPaused, torrent.downloadSpeed > 0 {
+                if !torrent.state.isPaused, torrent.downloadSpeed > 0 {
                     Text("· \(torrent.etaDisplay)")
                         .font(.caption)
                         .foregroundStyle(.secondary)

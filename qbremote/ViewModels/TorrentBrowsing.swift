@@ -42,7 +42,7 @@ final class TorrentBrowsing {
 
         if !activeTagFilters.isEmpty {
             filtered = filtered.filter { torrent in
-                let torrentTags = Self.tags(in: torrent)
+                let torrentTags = torrent.tagSet
                 if tagFilterMatchAll {
                     return activeTagFilters.isSubset(of: torrentTags)
                 } else {
@@ -92,7 +92,7 @@ final class TorrentBrowsing {
     }
 
     var availableTags: [String] {
-        Array(Set(torrents.flatMap { Self.tags(in: $0) }.filter { !$0.isEmpty })).sorted()
+        Array(Set(torrents.flatMap(\.tagSet))).sorted()
     }
 
     var availableLocations: [String] {
@@ -120,9 +120,4 @@ final class TorrentBrowsing {
         activeLocationFilter = nil
         activeTrackerFilter = nil
     }
-
-    private static func tags(in torrent: Torrent) -> Set<String> {
-        Set(torrent.tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
-    }
-
 }
