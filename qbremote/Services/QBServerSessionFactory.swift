@@ -34,10 +34,6 @@ struct QBServerSessionFactory {
         self.credentials = credentials
     }
 
-    static var demo: Self {
-        Self(makeService: { _, _ in MockQBittorrentAPIService() })
-    }
-
     func session(for profile: ServerProfile) throws -> QBServerSession {
         guard let url = profile.baseURL else { throw QBError.invalidURL }
         return try QBServerSession(profile: profile, service: makeService(url, profile.allowUntrustedSSL), credentials: credentials)
@@ -52,14 +48,7 @@ struct QBServerSessionFactory {
     }
 
     private static func productionService(url: URL, allowUntrustedSSL: Bool) -> any QBSessionAdapter {
-        if UserDefaults.standard.bool(forKey: "isDemoMode") {
-            return MockQBittorrentAPIService()
-        }
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-isUITest") {
-            return MockQBittorrentAPIService()
-        }
-        #endif
+        if DemoServer.isInUse { return DemoServer.service }
         return QBittorrentAPIService(baseURL: url, allowUntrustedSSL: allowUntrustedSSL)
     }
 }

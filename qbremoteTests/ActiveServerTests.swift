@@ -193,6 +193,29 @@ struct ActiveServerTests {
         try await eventually { server.connectionStatus == .connected && server.error == nil }
     }
 
+    @Test("A refresh that stays forbidden after a good login waits for a retry")
+    func forbiddenRefresh() async throws {
+        let profile = fastProfile()
+        let credentials = MemorySessionCredentials()
+        credentials.passwords[profile.id] = "secret"
+        var logins = 0
+        let transport = SessionTransport { request in
+            guard request.url?.lastPathComponent == "login" else { return (403, "", [:]) }
+            logins += 1
+            return (200, "Ok.", ["Set-Cookie": "SID=fresh; Path=/"])
+        }
+        let server = makeServer(transport, credentials)
+        server.follow(profile)
+        try await eventually { server.error != nil }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(logins == 1)
+        transport.handler = { request in reply(to: request) }
+        server.retry()
+        let requests = transport.requests.count
+        try await eventually { transport.requests.count >= requests + 6 }
+        #expect(server.error == nil)
+    }
+
     @Test("A rejected login counts even when its refresh was cancelled")
     func cancelledRejection() async throws {
         let started = SessionGate()

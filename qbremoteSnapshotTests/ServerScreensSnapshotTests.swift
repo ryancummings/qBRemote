@@ -17,12 +17,13 @@ extension SnapshotSuite {
     struct ServerScreensSnapshotTests {
 
         @Test("Server list — populated")
-        func serverListPopulated() throws {
+        func serverListPopulated() async {
             SnapshotEnvironment.pinUserDefaults()
+            let activeServer = await SnapshotFixtures.activeServer()
             assertScreenSnapshot(
                 NavigationStack {
                     ServerListView(
-                        activeServer: SnapshotFixtures.activeServer(),
+                        activeServer: activeServer,
                         isShowingAddServer: .constant(false)
                     )
                 }
@@ -31,12 +32,13 @@ extension SnapshotSuite {
         }
 
         @Test("Server list — empty")
-        func serverListEmpty() throws {
+        func serverListEmpty() async {
             SnapshotEnvironment.pinUserDefaults()
+            let activeServer = await SnapshotFixtures.activeServer()
             assertScreenSnapshot(
                 NavigationStack {
                     ServerListView(
-                        activeServer: SnapshotFixtures.activeServer(),
+                        activeServer: activeServer,
                         isShowingAddServer: .constant(false)
                     )
                 }

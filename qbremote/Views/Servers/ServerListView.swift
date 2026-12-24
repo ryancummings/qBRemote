@@ -19,43 +19,14 @@ struct ServerListView: View {
 
     @AppStorage("isDemoMode") private var isDemoMode: Bool = false
 
-    /// Ephemeral profiles shown only in Demo Mode — never inserted into SwiftData.
-    /// Held in `@State` (not rebuilt per render) so their `id`s stay stable and
-    /// `ForEach` doesn't churn. The fixed UUIDs also keep store screenshots and
-    /// snapshot references deterministic. Deliberately varied — HTTPS, a
-    /// non-default port, and a port-less host — to exercise the row's URL
-    /// formatting branches the way the test fixtures do.
-    @State private var demoProfiles: [ServerProfile] = [
-        ServerProfile(
-            id: UUID(uuidString: "DE500000-0000-0000-0000-000000000001") ?? UUID(),
-            name: "Demo Server", host: "demo.local", port: 8080, isActive: true
-        ),
-        ServerProfile(
-            id: UUID(uuidString: "DE500000-0000-0000-0000-000000000002") ?? UUID(),
-            name: "Home NAS", host: "192.168.1.42", port: 8080
-        ),
-        ServerProfile(
-            id: UUID(uuidString: "DE500000-0000-0000-0000-000000000003") ?? UUID(),
-            name: "Seedbox", host: "seedbox.example.com", port: 443, useHTTPS: true
-        ),
-        ServerProfile(
-            id: UUID(uuidString: "DE500000-0000-0000-0000-000000000004") ?? UUID(),
-            name: "Office Rack", host: "10.0.0.15", port: 9091
-        ),
-        ServerProfile(
-            id: UUID(uuidString: "DE500000-0000-0000-0000-000000000005") ?? UUID(),
-            name: "Media Server", host: "media.lan", port: nil
-        )
-    ]
-
     var body: some View {
         List {
             if isDemoMode {
                 Section {
-                    ForEach(demoProfiles) { profile in
+                    ForEach(DemoServer.profiles) { profile in
                         ServerRowView(
                             profile: profile,
-                            connectionStatus: profile.isActive ? .connected : nil
+                            connectionStatus: profile.id == activeServer.profileID ? activeServer.connectionStatus : nil
                         ) {
                             // Do nothing on tap in demo mode
                         }
