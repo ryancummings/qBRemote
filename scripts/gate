@@ -16,7 +16,8 @@
 # dirty working tree, a missing tool, a failed fetch, a tool error, or (when
 # recording) a commit that is not on GitHub. Push the commit first.
 # One gate run tests at a time; it also waits while another xcodebuild or fastlane
-# run is active on this Mac (scripts/idle-check).
+# run is active on this Mac (scripts/idle-check), and takes the Mac's shared build
+# lock where the maintainer's host-lock command is installed.
 set -uo pipefail
 
 # Work without a login shell profile (Homebrew tools on Apple silicon and Intel).
@@ -28,8 +29,12 @@ record=true
 case "${1:-}" in
   '') ;;
   --no-status) record=false ;;
-  *) sed -n '2,19p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,21p' "$0" >&2; exit 64 ;;
 esac
+
+# One Apple build at a time across this Mac's sessions, where host-lock is installed.
+host_lock=$(command -v host-lock || echo "$HOME/.local/bin/host-lock")
+if [[ -x $host_lock ]] && ! "$host_lock" --held apple; then exec "$host_lock" apple -- bash scripts/gate "$@"; fi
 
 # refuse: the gate cannot judge this commit, so it exits without recording a status.
 refuse() { printf 'refusing (no status recorded): %s\n' "$1" >&2; exit 1; }
