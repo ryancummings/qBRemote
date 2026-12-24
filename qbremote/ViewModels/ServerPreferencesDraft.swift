@@ -40,10 +40,15 @@ struct ServerPreferencesDraft {
         keep(\.alt_dl_limit)
         keep(\.alt_up_limit)
         keep(\.scheduler_enabled)
-        keep(\.schedule_from_hour)
-        keep(\.schedule_from_min)
-        keep(\.schedule_to_hour)
-        keep(\.schedule_to_min)
+        // qBittorrent ignores an hour without its minute, and the reverse.
+        if edited.schedule_from_hour != original.schedule_from_hour || edited.schedule_from_min != original.schedule_from_min {
+            changes.schedule_from_hour = edited.schedule_from_hour ?? 0
+            changes.schedule_from_min = edited.schedule_from_min ?? 0
+        }
+        if edited.schedule_to_hour != original.schedule_to_hour || edited.schedule_to_min != original.schedule_to_min {
+            changes.schedule_to_hour = edited.schedule_to_hour ?? 0
+            changes.schedule_to_min = edited.schedule_to_min ?? 0
+        }
         keep(\.schedule_days)
         keep(\.web_ui_port)
         keep(\.use_https)

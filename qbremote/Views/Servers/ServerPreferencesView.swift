@@ -62,7 +62,11 @@ struct ServerPreferencesView: View {
                     performSave()
                 }
             } message: {
-                Text("You have changed connection settings (Web UI Port or HTTPS). If these are incorrect, you may lose connection to the server. Continue?")
+                if viewModel.isDirectConnection {
+                    Text("You have changed connection settings (Web UI Port or HTTPS). If these are incorrect, you may lose connection to the server. Continue?")
+                } else {
+                    Text("You have changed connection settings (Web UI Port or HTTPS). The app reaches this server at a different address, such as a reverse proxy, and will keep that address. You may lose connection until you update the proxy or edit the server. Continue?")
+                }
             }
         }
         .onAppear {

@@ -93,20 +93,29 @@ final class ServerPreferencesViewModel {
         }
     }
 
-    /// Follows a port or HTTPS change in the saved profile, but only where the profile used the
-    /// server's old value. A different value means that a reverse proxy or a port mapping is in
-    /// between, and its address did not change.
+    /// Whether the saved profile points at the server itself, with the server's own port and
+    /// HTTPS setting. If not, a reverse proxy or a port mapping is in between, and its address
+    /// does not change with the server's settings.
+    var isDirectConnection: Bool {
+        guard let profile, let server = draft?.original else { return false }
+        return Self.isDirect(profile, to: server)
+    }
+
+    private static func isDirect(_ profile: ServerProfile, to server: ServerPreferences) -> Bool {
+        (profile.port ?? (profile.useHTTPS ? 443 : 80)) == server.web_ui_port
+            && profile.useHTTPS == (server.use_https ?? false)
+    }
+
+    /// Follows a port or HTTPS change in the saved profile of a direct connection.
     private func updateProfile(from old: ServerPreferences, changes: ServerPreferences) throws {
-        guard let profile, let modelContext else { return }
-        let usesOldPort = (profile.port ?? (profile.useHTTPS ? 443 : 80)) == old.web_ui_port
-        let newPort = usesOldPort ? changes.web_ui_port : nil
-        let newHTTPS = profile.useHTTPS == old.use_https ? changes.use_https : nil
-        guard newPort != nil || newHTTPS != nil else { return }
+        guard changes.web_ui_port != nil || changes.use_https != nil else { return }
+        guard let profile, let modelContext, Self.isDirect(profile, to: old) else { return }
 
         let profileDraft = ServerProfileDraft(profile: profile, credentials: credentials)
         if profileDraft.error == nil {
-            if let newPort { profileDraft.port = String(newPort) }
-            if let newHTTPS { profileDraft.useHTTPS = newHTTPS }
+            // Always write the port. An empty one would change its meaning with the HTTPS setting.
+            if let port = changes.web_ui_port ?? old.web_ui_port { profileDraft.port = String(port) }
+            if let useHTTPS = changes.use_https { profileDraft.useHTTPS = useHTTPS }
             if profileDraft.save(in: modelContext) { return }
         }
         throw PreferenceError(message: """

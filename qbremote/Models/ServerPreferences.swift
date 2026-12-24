@@ -38,4 +38,14 @@ nonisolated struct ServerPreferences: Codable, Equatable, Sendable {
     var save_path: String?
     var append_extension: Bool?
     var preallocate_all: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case listen_port, upnp, dl_limit, up_limit, alt_dl_limit, alt_up_limit, scheduler_enabled
+        case schedule_from_hour, schedule_from_min, schedule_to_hour, schedule_to_min, web_ui_port
+        case use_https, dht, pex, encryption, save_path, preallocate_all
+        // These differ from the names in the qBittorrent Web API.
+        case schedule_days = "scheduler_days"
+        case lpd = "lsd"
+        case append_extension = "incomplete_files_ext"
+    }
 }

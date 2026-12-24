@@ -166,10 +166,46 @@ struct ServerPreferencesSessionTests {
         #expect(profile.port == 8080)
     }
 
-    @Test("A server behind a reverse proxy keeps its saved address")
-    func reverseProxy() async throws {
+    @Test("Settings use the names of the qBittorrent Web API")
+    func settingNames() throws {
+        let json = "{\"incomplete_files_ext\":true,\"lsd\":true,\"scheduler_days\":3}"
+        let preferences = try JSONDecoder().decode(ServerPreferences.self, from: Data(json.utf8))
+        #expect(preferences == ServerPreferences(schedule_days: 3, lpd: true, append_extension: true))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        #expect(String(data: try encoder.encode(preferences), encoding: .utf8) == json)
+    }
+
+    @Test("A change of only the hour or the minute sends both", arguments: [true, false])
+    func scheduleTime(changeHour: Bool) throws {
+        var draft = ServerPreferencesDraft(ServerPreferences(
+            schedule_from_hour: 8, schedule_from_min: 0, schedule_to_hour: 20, schedule_to_min: 30
+        ))
+        if changeHour { draft.values.schedule_from_hour = 9 } else { draft.values.schedule_to_min = 45 }
+        #expect(try draft.changes() == (changeHour
+            ? ServerPreferences(schedule_from_hour: 9, schedule_from_min: 0)
+            : ServerPreferences(schedule_to_hour: 20, schedule_to_min: 45)))
+    }
+
+    @Test("An HTTPS change writes the port of a profile that had none", arguments: [false, true])
+    func impliedPort(usedHTTPS: Bool) async throws {
+        let json = "{\"web_ui_port\":\(usedHTTPS ? 443 : 80),\"use_https\":\(usedHTTPS)}"
+        let transport = SessionTransport { _ in (200, json, [:]) }
+        let profile = ServerProfile(host: "localhost", port: nil, useHTTPS: usedHTTPS)
+        let (viewModel, container) = try makeViewModel(profile, transport)
+        defer { withExtendedLifetime(container) {} }
+        await viewModel.loadPreferences()
+        #expect(viewModel.isDirectConnection)
+        viewModel.draft?.values.use_https = !usedHTTPS
+        #expect(await viewModel.savePreferences())
+        #expect(profile.port == (usedHTTPS ? 443 : 80))
+        #expect(profile.useHTTPS == !usedHTTPS)
+    }
+
+    @Test("A server behind a reverse proxy keeps its saved address", arguments: [true, false])
+    func reverseProxy(proxyUsesHTTPS: Bool) async throws {
         let transport = SessionTransport { _ in (200, prefsJSON, [:]) }
-        let profile = ServerProfile(host: "proxy.example.com", port: nil, useHTTPS: true, lastUpdated: .distantPast)
+        let profile = ServerProfile(host: "proxy.example.com", port: nil, useHTTPS: proxyUsesHTTPS, lastUpdated: .distantPast)
         let (viewModel, container) = try makeViewModel(profile, transport)
         defer { withExtendedLifetime(container) {} }
         await viewModel.loadPreferences()
@@ -178,7 +214,7 @@ struct ServerPreferencesSessionTests {
         #expect(viewModel.hasConnectionSettingsChanged)
         #expect(await viewModel.savePreferences())
         #expect(profile.port == nil)
-        #expect(profile.useHTTPS)
+        #expect(profile.useHTTPS == proxyUsesHTTPS)
         #expect(profile.lastUpdated == .distantPast)
     }
 
