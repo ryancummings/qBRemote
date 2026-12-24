@@ -9,11 +9,18 @@ import UniformTypeIdentifiers
 struct AddTorrentView: View {
     let session: QBServerSession?
     let initialURL: URL?
+    /// Runs after the server accepts the torrent, even if the user closed the sheet early.
+    let onAdded: () -> Void
+    /// Closes the screens behind the sheet. See `SubmissionSheet.onSuccess`.
     let onSuccess: () -> Void
 
-    init(session: QBServerSession?, initialURL: URL? = nil, onSuccess: @escaping () -> Void) {
+    init(
+        session: QBServerSession?, initialURL: URL? = nil,
+        onAdded: @escaping () -> Void = {}, onSuccess: @escaping () -> Void = {}
+    ) {
         self.session = session
         self.initialURL = initialURL
+        self.onAdded = onAdded
         self.onSuccess = onSuccess
     }
 
@@ -28,7 +35,7 @@ struct AddTorrentView: View {
             successMessage: "Torrent added successfully!",
             state: viewModel.submissionState,
             canSubmit: viewModel.canSubmit,
-            submit: viewModel.submit,
+            submit: { if await viewModel.submit() { onAdded() } },
             onSuccess: onSuccess
         ) {
             // MARK: Mode Picker

@@ -9,8 +9,9 @@ struct SubmissionSheet<Content: View>: View {
     let successMessage: String
     let state: SubmissionState
     var canSubmit = true
-    /// Returns whether the server accepted the change.
-    let submit: () async -> Bool
+    let submit: () async -> Void
+    /// Closes the screens behind this sheet. It does not run if the user closed the sheet before
+    /// the server answered, because another sheet can be open by then.
     let onSuccess: () -> Void
     @ViewBuilder let content: Content
 
@@ -46,24 +47,20 @@ struct SubmissionSheet<Content: View>: View {
                     if state == .submitting {
                         ProgressView()
                     } else {
-                        Button(confirmTitle, action: confirm)
+                        Button(confirmTitle) { Task { await submit() } }
                             .accessibilityIdentifier(confirmIdentifier)
                             .disabled(!canSubmit)
                     }
                 }
             }
         }
-        .presentationSizing(.form)
-    }
-
-    private func confirm() {
-        // Not a view task, because `onSuccess` must run even if the user closes the sheet early.
-        Task {
-            guard await submit() else { return }
+        .task(id: state) {
+            guard state == .success else { return }
             onSuccess()
             try? await Task.sleep(for: .seconds(0.6))
             dismiss()
         }
+        .presentationSizing(.form)
     }
 }
 

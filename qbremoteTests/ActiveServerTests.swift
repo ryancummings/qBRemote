@@ -216,8 +216,8 @@ struct ActiveServerTests {
         #expect(server.error == nil)
     }
 
-    @Test("A rejected login counts even when its refresh was cancelled")
-    func cancelledRejection() async throws {
+    @Test("A rejected login counts even when its refresh was cancelled", arguments: [false, true])
+    func cancelledRejection(afterRetry: Bool) async throws {
         let started = SessionGate()
         let finish = SessionGate()
         let profile = fastProfile()
@@ -233,6 +233,7 @@ struct ActiveServerTests {
         }
         let server = makeServer(transport, credentials)
         server.follow(profile)
+        if afterRetry { server.retry() }
         await started.wait()
         server.scenePhaseChanged(to: .inactive)
         finish.open()
