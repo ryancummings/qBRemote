@@ -65,6 +65,8 @@ Keep these compatibility behaviors:
 - Login can return `Ok.` without an `SID` cookie.
 - Unsupported or malformed tag responses can return an empty list. Authentication, transport, and cancellation errors must propagate.
 - An explicit 401 or 403 starts one shared login and one retry. A second rejection fails without another retry.
+- A session stops using the saved credentials after its profile's address or username changes, so that a new password never goes to the old host.
+- A login endpoint that answers with a server error is a network failure, not a rejected login.
 - Transport and authentication failures set a failed connection status. Decoding and operation errors preserve the current status. Cancellation does not mark the connection as failed.
 
 ## Tests

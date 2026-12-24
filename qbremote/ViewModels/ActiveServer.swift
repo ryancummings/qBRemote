@@ -91,6 +91,7 @@ final class ActiveServer {
         stats = nil
         lastUpdated = nil
         error = nil
+        pendingHashes = []
         isLoading = false
 
         guard let profile else { return }
@@ -167,10 +168,13 @@ final class ActiveServer {
         do {
             // One after the other, so that a rejected login ends the refresh. Started together, the
             // second operation could log in again with the same rejected password.
-            let result = (try await session.run(.torrents(filter: .all)), try await session.run(.globalStats))
+            let fetchedTorrents = try await session.run(.torrents(filter: .all))
+            guard serverSession === session else { return }
+            let fetchedStats = try await session.run(.globalStats)
             try Task.checkCancellation()
             guard serverSession === session else { return }
-            (browsing.torrents, stats) = result
+            browsing.torrents = fetchedTorrents
+            stats = fetchedStats
             error = nil
             lastUpdated = .now
             if isWaitingForRetry {
@@ -182,58 +186,58 @@ final class ActiveServer {
             return
         } catch {
             guard serverSession === session else { return }
-            self.error = error.localizedDescription
-            if (error as? QBError)?.isLoginRejection == true {
-                isWaitingForRetry = true
-                stopPolling()
-            }
+            report(error)
         }
+    }
+
+    /// Shows an error. After a rejected login, polling also waits for a retry.
+    private func report(_ error: any Error) {
+        self.error = error.localizedDescription
+        if Self.isLoginRejection(error) {
+            isWaitingForRetry = true
+            stopPolling()
+        }
+    }
+
+    private static func isLoginRejection(_ error: any Error) -> Bool {
+        (error as? QBError)?.isLoginRejection == true
     }
 
     // MARK: - Torrent Actions
 
-    func pause(torrent: Torrent) async {
-        pendingHashes.insert(torrent.hash)
-        defer { pendingHashes.remove(torrent.hash) }
-        do {
-            try await serverSession?.run(.pauseTorrents(hashes: [torrent.hash]))
-        } catch {
-            self.error = error.localizedDescription
-        }
-        await refresh()
+    // Each action takes the session that its torrent came from. A torrent hash can exist on
+    // two servers, so an action never runs on a server that the app switched to later.
+
+    func pause(torrent: Torrent, in session: QBServerSession?) async {
+        await run(.pauseTorrents(hashes: [torrent.hash]), on: torrent, in: session)
     }
 
-    func resume(torrent: Torrent) async {
-        pendingHashes.insert(torrent.hash)
-        defer { pendingHashes.remove(torrent.hash) }
-        do {
-            try await serverSession?.run(.resumeTorrents(hashes: [torrent.hash]))
-        } catch {
-            self.error = error.localizedDescription
-        }
-        await refresh()
+    func resume(torrent: Torrent, in session: QBServerSession?) async {
+        await run(.resumeTorrents(hashes: [torrent.hash]), on: torrent, in: session)
     }
 
-    func delete(torrent: Torrent, deleteFiles: Bool = false) async {
-        pendingHashes.insert(torrent.hash)
-        defer { pendingHashes.remove(torrent.hash) }
-        do {
-            try await serverSession?.run(.deleteTorrents(hashes: [torrent.hash], deleteFiles: deleteFiles))
-        } catch {
-            self.error = error.localizedDescription
-        }
-        await refresh()
+    func delete(torrent: Torrent, deleteFiles: Bool = false, in session: QBServerSession?) async {
+        await run(.deleteTorrents(hashes: [torrent.hash], deleteFiles: deleteFiles), on: torrent, in: session)
     }
 
-    func move(torrent: Torrent, to location: String) async {
-        pendingHashes.insert(torrent.hash)
-        defer { pendingHashes.remove(torrent.hash) }
-        do {
-            try await serverSession?.run(.setTorrentLocation(hashes: [torrent.hash], location: location))
-        } catch {
-            self.error = error.localizedDescription
-        }
-        await refresh()
+    func move(torrent: Torrent, to location: String, in session: QBServerSession?) async {
+        await run(.setTorrentLocation(hashes: [torrent.hash], location: location), on: torrent, in: session)
     }
 
+    private func run(_ operation: QBOperation<Void>, on torrent: Torrent, in session: QBServerSession?) async {
+        guard let session, session === serverSession else { return }
+        pendingHashes.insert(torrent.hash)
+        // `follow` clears the pending torrents of the previous server.
+        defer { if serverSession === session { pendingHashes.remove(torrent.hash) } }
+        do {
+            try await session.run(operation)
+        } catch {
+            guard serverSession === session else { return }
+            report(error)
+            // A refresh would log in again with the same rejected password.
+            if Self.isLoginRejection(error) { return }
+        }
+        guard serverSession === session else { return }
+        await refresh()
+    }
 }

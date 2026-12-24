@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 // MARK: - Typed Operations
 
@@ -113,12 +114,17 @@ private final class KeychainSessionCredentials: QBSessionCredentials {
 // MARK: - Server Session
 
 /// Authenticated access to one saved profile. Scheduling belongs to the workflow.
+///
+/// Credentials are stored under the profile's ID. After an edit of the address or username, or a
+/// deletion, an older session no longer reads or writes them. Otherwise it could send the new
+/// password to the old host.
 @Observable
 final class QBServerSession {
     private(set) var connectionStatus: ConnectionStatus = .connecting
 
     private let profileID: UUID
     private let username: String
+    private let isCurrent: () -> Bool
     private let service: any QBSessionAdapter
     private let credentials: any QBSessionCredentials
     private var loginTask: Task<Void, Error>?
@@ -134,6 +140,12 @@ final class QBServerSession {
         guard profile.baseURL != nil else { throw QBError.invalidURL }
         self.profileID = profile.id
         self.username = profile.username
+        let (baseURL, username, wasSaved) = (profile.baseURL, profile.username, profile.modelContext != nil)
+        self.isCurrent = {
+            // Reading the fields of a deleted model is an error.
+            if profile.isDeleted || (wasSaved && profile.modelContext == nil) { return false }
+            return profile.baseURL == baseURL && profile.username == username
+        }
         self.service = service
         self.credentials = credentials ?? KeychainSessionCredentials()
         if let cookie = self.credentials.loadCookie(for: profile.id), !cookie.isEmpty {
@@ -193,6 +205,7 @@ final class QBServerSession {
             try await finishLogin(loginTask)
             return
         }
+        guard isCurrent() else { throw QBError.loginFailed("The server's settings changed. Try again.") }
         invalidateCookie()
         authenticationGeneration += 1
         connectionStatus = .connecting
@@ -200,6 +213,7 @@ final class QBServerSession {
         let credentials = self.credentials
         let profileID = self.profileID
         let username = self.username
+        let isCurrent = self.isCurrent
         let revision = failureRevision
         let task = Task { [weak self] in
             guard let password = credentials.loadPassword(for: profileID) else {
@@ -208,7 +222,7 @@ final class QBServerSession {
             let sid = try await service.login(username: username, password: password)
             try Task.checkCancellation()
             service.setSessionCookie(sid.isEmpty ? nil : sid)
-            if !sid.isEmpty { credentials.saveCookie(sid, for: profileID) }
+            if !sid.isEmpty, isCurrent() { credentials.saveCookie(sid, for: profileID) }
             if self?.failureRevision == revision { self?.connectionStatus = .connected }
         }
         loginTask = task
@@ -222,13 +236,17 @@ final class QBServerSession {
         } catch {
             if Self.isCancellation(error) { throw error }
             if let qbError = error as? QBError, Self.failsConnection(qbError) { throw qbError }
+            // An outage of the login endpoint is not a rejected password.
+            if case .requestFailed(let code) = error as? QBError, code >= 500 || code == 408 || code == 429 {
+                throw QBError.networkError(error)
+            }
             throw QBError.loginFailed(error.localizedDescription)
         }
     }
 
     private func invalidateCookie() {
         service.setSessionCookie(nil)
-        credentials.deleteCookie(for: profileID)
+        if isCurrent() { credentials.deleteCookie(for: profileID) }
     }
 
     private static func isAuthenticationRejection(_ error: Error) -> Bool {

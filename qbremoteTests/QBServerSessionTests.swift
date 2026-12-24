@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 @testable import qbremote
 
@@ -20,6 +21,33 @@ struct QBServerSessionTests {
         #expect(try await session.run(.torrents(filter: .all)).isEmpty)
         #expect(session.connectionStatus == .connected)
         #expect(transport.requests.count == 1)
+    }
+
+    @Test("A session does not use the profile's credentials after an address or username edit or a deletion",
+          arguments: ["host", "username", "deletion"])
+    func outdatedSession(change: String) async throws {
+        let container = try ModelContainer(for: ServerProfile.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let profile = ServerProfile(host: "old.local")
+        context.insert(profile)
+        try context.save()
+        let id = profile.id
+        let credentials = MemorySessionCredentials()
+        credentials.passwords[id] = "secret"
+        let transport = SessionTransport { _ in (403, "", [:]) }
+        let session = try QBServerSession(profile: profile, service: QBittorrentAPIService(
+            baseURL: try #require(profile.baseURL), transport: transport
+        ), credentials: credentials)
+        switch change {
+        case "host":     profile.host = "new.local"
+        case "username": profile.username = "other"
+        default:         context.delete(profile)
+        }
+        try context.save()
+        credentials.cookies[id] = "new"
+        await #expect(throws: QBError.self) { try await session.run(.globalStats) }
+        #expect(transport.requests.map { $0.url?.path } == ["/api/v2/transfer/info"])
+        #expect(credentials.cookies[id] == "new")
     }
 
     @Test("An explicit rejection replaces only this profile's cookie", arguments: [401, 403])

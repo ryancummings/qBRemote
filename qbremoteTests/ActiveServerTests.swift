@@ -59,6 +59,44 @@ struct ActiveServerTests {
 
     // MARK: - Polling
 
+    @Test("A startup transport error does not trigger password login")
+    func startupTransportError() async {
+        let profile = ServerProfile(host: "localhost")
+        let credentials = MemorySessionCredentials()
+        credentials.passwords[profile.id] = "secret"
+        let transport = SessionTransport { _ in throw URLError(.timedOut) }
+        let server = makeServer(transport, credentials)
+        server.follow(profile, pollsAutomatically: false)
+        await server.refresh()
+        #expect(transport.requests.map { $0.url?.path } == ["/api/v2/torrents/info"])
+        #expect(server.error != nil)
+        #expect(!server.isLoading)
+        if case .error = server.connectionStatus {} else { Issue.record("Expected a failed connection") }
+    }
+
+    @Test("Polling recovers by itself after the login endpoint was unavailable")
+    func loginOutage() async throws {
+        let profile = fastProfile()
+        let credentials = MemorySessionCredentials()
+        credentials.cookies[profile.id] = "expired"
+        credentials.passwords[profile.id] = "secret"
+        var logins = 0
+        let transport = SessionTransport { request in
+            if request.url?.path == "/api/v2/auth/login" {
+                logins += 1
+                return logins <= 2 ? (503, "", [:]) : (200, "Ok.", ["Set-Cookie": "SID=fresh; Path=/"])
+            }
+            guard request.value(forHTTPHeaderField: "Cookie") == "SID=fresh" else { return (403, "", [:]) }
+            return reply(to: request)
+        }
+        let server = makeServer(transport, credentials)
+        server.follow(profile)
+        try await eventually { server.lastUpdated != nil }
+        #expect(logins == 3)
+        #expect(server.error == nil)
+        #expect(server.connectionStatus == .connected)
+    }
+
     @Test("Polling continues after a network failure and recovers by itself")
     func networkFailure() async throws {
         var attempts = 0
@@ -223,6 +261,32 @@ struct ActiveServerTests {
         transport.handler = { request in reply(to: request) }
         server.select(second, in: profiles, context: container.mainContext)
         try await eventually { server.connectionStatus == .connected && server.error == nil }
+    }
+
+    @Test("After an edit, a delayed refresh does not send the new password to the old host")
+    func editDuringRefresh() async {
+        let started = SessionGate()
+        let finish = SessionGate()
+        let profile = ServerProfile(host: "old.local")
+        let credentials = MemorySessionCredentials()
+        credentials.passwords[profile.id] = "old"
+        let transport = SessionTransport { request in
+            started.open()
+            await finish.wait()
+            return request.url?.path == "/api/v2/transfer/info" ? (403, "", [:]) : reply(to: request)
+        }
+        let server = makeServer(transport, credentials)
+        server.follow(profile, pollsAutomatically: false)
+        let refresh = Task { await server.refresh() }
+        await started.wait()
+        profile.host = "new.local"
+        profile.lastUpdated = .now.addingTimeInterval(1)
+        credentials.passwords[profile.id] = "new"
+        server.follow(profile, pollsAutomatically: false)
+        finish.open()
+        await refresh.value
+        #expect(transport.requests.map { $0.url?.path } == ["/api/v2/torrents/info"])
+        #expect(server.error == nil)
     }
 
     // MARK: - Helpers

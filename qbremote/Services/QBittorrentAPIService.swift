@@ -95,6 +95,7 @@ final class QBittorrentAPIService: QBSessionAdapter {
         let (data, response) = try await performRequest(request, authenticated: false)
 
         guard let http = response as? HTTPURLResponse else { throw QBError.loginFailed("No HTTP response") }
+        if http.statusCode == 401 { throw QBError.loginFailed("Invalid username or password.") }
         if http.statusCode == 403 { throw QBError.loginFailed("IP banned due to failed login attempts") }
         guard http.statusCode == 200 else { throw QBError.requestFailed(http.statusCode) }
 

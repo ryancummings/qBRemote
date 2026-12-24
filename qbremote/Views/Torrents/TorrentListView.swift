@@ -7,7 +7,7 @@ import SwiftUI
 
 struct TorrentListView: View {
     let activeServer: ActiveServer
-    @State private var selectedTorrent: Torrent?
+    @State private var selection: TorrentSelection?
     @State private var showAddTorrent = false
     @State private var showFilterSheet = false
 
@@ -91,15 +91,20 @@ struct TorrentListView: View {
                 }
             }
         }
-        .sheet(item: $selectedTorrent) { torrent in
+        .onChange(of: activeServer.serverSession.map(ObjectIdentifier.init)) { _, _ in
+            // The torrent belongs to the previous session. Another window can switch servers.
+            selection = nil
+        }
+        .sheet(item: $selection) { selection in
+            let (torrent, session) = (selection.torrent, selection.session)
             NavigationStack {
                 TorrentDetailView(
                     torrent: torrent,
-                    session: activeServer.serverSession,
-                    onPause:  { Task { await activeServer.pause(torrent: torrent) } },
-                    onResume: { Task { await activeServer.resume(torrent: torrent) } },
-                    onDelete: { deleteFiles in Task { await activeServer.delete(torrent: torrent, deleteFiles: deleteFiles) } },
-                    onMove:   { location in Task { await activeServer.move(torrent: torrent, to: location) } }
+                    session: session,
+                    onPause:  { Task { await activeServer.pause(torrent: torrent, in: session) } },
+                    onResume: { Task { await activeServer.resume(torrent: torrent, in: session) } },
+                    onDelete: { deleteFiles in Task { await activeServer.delete(torrent: torrent, deleteFiles: deleteFiles, in: session) } },
+                    onMove:   { location in Task { await activeServer.move(torrent: torrent, to: location, in: session) } }
                 )
             }
             .presentationDragIndicator(.visible)
@@ -228,7 +233,7 @@ struct TorrentListView: View {
 
             ForEach(activeServer.browsing.filteredTorrents) { torrent in
                 Button {
-                    selectedTorrent = torrent
+                    selection = TorrentSelection(torrent: torrent, session: activeServer.serverSession)
                 } label: {
                     TorrentRowView(
                         torrent: torrent,
@@ -320,4 +325,12 @@ private struct FilterChip: View {
         .buttonStyle(.plain)
         .animation(.easeInOut(duration: 0.15), value: isSelected)
     }
+}
+
+/// The torrent on the detail screen, with the session it came from.
+private struct TorrentSelection: Identifiable {
+    let torrent: Torrent
+    let session: QBServerSession?
+
+    var id: String { torrent.id }
 }
