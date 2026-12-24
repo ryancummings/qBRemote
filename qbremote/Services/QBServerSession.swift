@@ -121,7 +121,8 @@ private final class KeychainSessionCredentials: QBSessionCredentials {
 @Observable
 final class QBServerSession {
     private(set) var connectionStatus: ConnectionStatus = .connecting
-    /// Whether the server refused the credentials and no request has succeeded since.
+    /// Whether a login was refused and no request has succeeded since. A 401 or 403 after a good
+    /// login does not count: it concerns one operation, such as a move to a protected folder.
     /// Automatic work must then wait, because repeated bad logins can get the IP address banned.
     private(set) var isLoginRejected = false
     /// Counts rejections, so that a workflow can tell whether its own attempt was rejected.
@@ -177,7 +178,7 @@ final class QBServerSession {
         let generation = authenticationGeneration
         do {
             // New operations also wait for an authentication attempt already in flight.
-            if let loginTask { try await finishLogin(loginTask) }
+            if let loginTask { try await loginTask.value }
             try Task.checkCancellation()
             let result: Value
             do {
@@ -204,11 +205,6 @@ final class QBServerSession {
             if Self.failsConnection(error) {
                 failureRevision += 1
                 connectionStatus = .error(error.localizedDescription)
-                // Only a success clears this. A network failure says nothing about the login.
-                if (error as? QBError)?.isLoginRejection ?? false {
-                    isLoginRejected = true
-                    loginRejections += 1
-                }
             }
             throw error
         }
@@ -225,7 +221,7 @@ final class QBServerSession {
     private func authenticate(after generation: Int) async throws {
         // A delayed rejection from the old cookie shares even a completed login.
         if generation != authenticationGeneration, let loginTask {
-            try await finishLogin(loginTask)
+            try await loginTask.value
             return
         }
         guard isCurrent() else { throw QBError.loginFailed("The server's settings changed. Try again.") }
@@ -241,32 +237,42 @@ final class QBServerSession {
         // Read now and not in the task, because an edit can come before the task starts.
         let savedPassword = credentials.loadPassword(for: profileID)
         let task = Task { [weak self] in
-            guard let password = savedPassword else {
-                throw QBError.loginFailed("No password stored. Please re-enter credentials.")
+            do {
+                guard let password = savedPassword else {
+                    throw QBError.loginFailed("No password stored. Please re-enter credentials.")
+                }
+                let sid = try await service.login(username: username, password: password)
+                try Task.checkCancellation()
+                service.setSessionCookie(sid.isEmpty ? nil : sid)
+                if !sid.isEmpty, isCurrent() { credentials.saveCookie(sid, for: profileID) }
+                if self?.failureRevision == revision { self?.connectionStatus = .connected }
+            } catch {
+                let error = Self.loginError(from: error)
+                // Record it here, because the operation that waits for this login can be cancelled.
+                if case QBError.loginFailed = error { self?.recordRejectedLogin(error) }
+                throw error
             }
-            let sid = try await service.login(username: username, password: password)
-            try Task.checkCancellation()
-            service.setSessionCookie(sid.isEmpty ? nil : sid)
-            if !sid.isEmpty, isCurrent() { credentials.saveCookie(sid, for: profileID) }
-            if self?.failureRevision == revision { self?.connectionStatus = .connected }
         }
         loginTask = task
         // Keep the completed attempt so late failures share its result, including errors.
-        try await finishLogin(task)
+        try await task.value
     }
 
-    private func finishLogin(_ task: Task<Void, Error>) async throws {
-        do {
-            try await task.value
-        } catch {
-            if Self.isCancellation(error) { throw error }
-            if let qbError = error as? QBError, Self.failsConnection(qbError) { throw qbError }
-            // An outage of the login endpoint is not a rejected password.
-            if case .requestFailed(let code) = error as? QBError, code >= 500 || code == 408 || code == 429 {
-                throw QBError.networkError(error)
-            }
-            throw QBError.loginFailed(error.localizedDescription)
+    private func recordRejectedLogin(_ error: any Error) {
+        isLoginRejected = true
+        loginRejections += 1
+        failureRevision += 1
+        connectionStatus = .error(error.localizedDescription)
+    }
+
+    private static func loginError(from error: any Error) -> any Error {
+        if isCancellation(error) { return error }
+        if let qbError = error as? QBError, failsConnection(qbError) { return qbError }
+        // An outage of the login endpoint is not a rejected password.
+        if case .requestFailed(let code) = error as? QBError, code >= 500 || code == 408 || code == 429 {
+            return QBError.networkError(error)
         }
+        return QBError.loginFailed(error.localizedDescription)
     }
 
     private func invalidateCookie() {

@@ -20,14 +20,7 @@ extension SnapshotSuite {
 
         private func detailView(for torrent: Torrent) -> some View {
             NavigationStack {
-                TorrentDetailView(
-                    torrent: torrent,
-                    session: nil,
-                    onPause: {},
-                    onResume: {},
-                    onDelete: { _ in },
-                    onMove: { _ in }
-                )
+                TorrentDetailView(torrent: torrent, session: nil, activeServer: ActiveServer())
             }
         }
 

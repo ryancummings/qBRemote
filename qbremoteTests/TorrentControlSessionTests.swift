@@ -5,37 +5,39 @@ import Testing
 @MainActor
 struct TorrentControlSessionTests {
     enum Control: CaseIterable, Sendable {
-        case pause, resume, delete, deleteFiles, move
+        case pause, resume, delete, deleteFiles, move, category, tags
 
         var path: String {
             switch self {
-            case .move:                 return "/api/v2/torrents/setLocation"
             case .pause:                return "/api/v2/torrents/stop"
             case .resume:               return "/api/v2/torrents/start"
             case .delete, .deleteFiles: return "/api/v2/torrents/delete"
+            case .move:                 return "/api/v2/torrents/setLocation"
+            case .category:             return "/api/v2/torrents/setCategory"
+            case .tags:                 return "/api/v2/torrents/addTags"
             }
         }
 
         var body: String {
             switch self {
-            case .move:           return "hashes=target&location=%2Fdownloads"
             case .pause, .resume: return "hashes=target"
             case .delete:         return "hashes=target&deleteFiles=false"
             case .deleteFiles:    return "hashes=target&deleteFiles=true"
+            case .move:           return "hashes=target&location=%2Fdownloads"
+            case .category:       return "hashes=target&category="
+            case .tags:           return "hashes=target&tags=new"
             }
         }
 
-        func perform(on server: ActiveServer, torrent: Torrent) async {
-            await perform(on: server, torrent: torrent, in: server.serverSession)
-        }
-
-        func perform(on server: ActiveServer, torrent: Torrent, in session: QBServerSession?) async {
+        var action: TorrentAction {
             switch self {
-            case .move:        await server.move(torrent: torrent, to: "/downloads", in: session)
-            case .pause:       await server.pause(torrent: torrent, in: session)
-            case .resume:      await server.resume(torrent: torrent, in: session)
-            case .delete:      await server.delete(torrent: torrent, in: session)
-            case .deleteFiles: await server.delete(torrent: torrent, deleteFiles: true, in: session)
+            case .pause:       return .pause
+            case .resume:      return .resume
+            case .delete:      return .delete(files: false)
+            case .deleteFiles: return .delete(files: true)
+            case .move:        return .move(to: "/downloads")
+            case .category:    return .setCategory("")
+            case .tags:        return .changeTags(adding: ["new"], removing: [])
             }
         }
     }
@@ -81,7 +83,8 @@ struct TorrentControlSessionTests {
         }
         let server = makeServer(transport, credentials)
         server.follow(profile, pollsAutomatically: false)
-        await control.perform(on: server, torrent: target)
+        server.start(control.action, on: target, in: server.serverSession)
+        try await finish(server)
         #expect(transport.requests.map { $0.url?.path } == [control.path, "/api/v2/auth/login"])
         #expect(server.error != nil)
         #expect(server.pendingHashes.isEmpty)
@@ -99,13 +102,13 @@ struct TorrentControlSessionTests {
         let server = makeServer(transport)
         server.follow(ServerProfile(host: "old.local"), pollsAutomatically: false)
         let oldSession = server.serverSession
-        let action = Task { await server.pause(torrent: target, in: oldSession) }
+        let action = Task { try await server.perform(.pause, on: target.hash, in: oldSession) }
         await started.wait()
         #expect(server.pendingHashes == [target.hash])
         server.follow(ServerProfile(host: "new.local"), pollsAutomatically: false)
         #expect(server.pendingHashes.isEmpty)
         finish.open()
-        await action.value
+        await #expect(throws: QBError.self) { try await action.value }
         #expect(server.error == nil)
         #expect(transport.requests.count == 1)
     }
@@ -117,7 +120,9 @@ struct TorrentControlSessionTests {
         server.follow(ServerProfile(host: "old.local"), pollsAutomatically: false)
         let oldSession = server.serverSession
         server.follow(ServerProfile(host: "new.local"), pollsAutomatically: false)
-        await control.perform(on: server, torrent: target, in: oldSession)
+        await #expect(throws: TorrentActionError.serverChanged) {
+            try await server.perform(control.action, on: target.hash, in: oldSession)
+        }
         #expect(transport.requests.isEmpty)
     }
 
@@ -165,18 +170,50 @@ struct TorrentControlSessionTests {
             }
             return (200, "{\"dl_info_speed\":12,\"up_info_speed\":3,\"dl_info_data\":100,\"up_info_data\":20}", [:])
         }
-        await control.perform(on: server, torrent: torrent)
+        server.start(control.action, on: torrent, in: server.serverSession)
+        try await finish(server)
         #expect(mutations == expectedMutations)
         #expect(logins == expectedLogins)
         #expect(server.pendingHashes.isEmpty)
-        if retryStatus == 401 || retryStatus == 403 {
-            // A refresh after a rejection would log in again.
-            #expect(refreshes == 0)
-            #expect(server.error != nil)
-            return
-        }
         #expect(refreshes == 1)
         #expect(server.lastUpdated != nil)
         #expect(server.stats?.downloadSpeed == 12)
+        // The refresh that follows a failure must not hide it.
+        #expect((server.actionError != nil) == (retryStatus != 200))
+        server.dismissActionError()
+        #expect(server.actionError == nil)
+    }
+
+    @Test("An action that fails after a server change does not report on the new server")
+    func serverChangeDuringAction() async throws {
+        let gate = SessionGate()
+        let transport = SessionTransport { request in
+            if request.url?.path == "/api/v2/torrents/stop" {
+                await gate.wait()
+                return (500, "", [:])
+            }
+            return (200, "[]", [:])
+        }
+        let server = makeServer(transport)
+        server.follow(ServerProfile(host: "first.local"), pollsAutomatically: false)
+        server.start(.pause, on: target, in: server.serverSession)
+        while transport.requests.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(server.pendingHashes == ["target"])
+
+        server.follow(ServerProfile(host: "second.local"), pollsAutomatically: false)
+        #expect(server.pendingHashes.isEmpty)
+        gate.open()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(server.actionError == nil)
+        #expect(server.pendingHashes.isEmpty)
+        #expect(transport.requests.count == 1)
+    }
+
+    private func finish(_ server: ActiveServer) async throws {
+        for _ in 0..<2000 {
+            try await Task.sleep(for: .milliseconds(1))
+            if server.pendingHashes.isEmpty { return }
+        }
+        Issue.record("The action did not finish")
     }
 }

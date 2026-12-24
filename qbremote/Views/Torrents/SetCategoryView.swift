@@ -6,111 +6,41 @@
 import SwiftUI
 
 struct SetCategoryView: View {
-    let session: QBServerSession?
-    let torrentHash: String
-    let currentCategory: String
-    let onSuccess: () -> Void
+    private let original: String
+    private let onSuccess: () -> Void
+    @State private var category: String
+    @State private var editor: TorrentEditor
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var viewModel = SetCategoryViewModel()
-
-    var body: some View {
-        NavigationStack {
-            List {
-                // MARK: Category Input
-                Section {
-                    LabeledContent("Category") {
-                        TextField("None", text: $viewModel.category)
-                            .multilineTextAlignment(.trailing)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                    }
-                    
-                    let sortedSuggestions: [String] = {
-                        if viewModel.category.isEmpty || viewModel.category == viewModel.initialCategory {
-                            return viewModel.categorySuggestions
-                        } else {
-                            let text = viewModel.category
-                            let relevant = viewModel.categorySuggestions.filter { $0.localizedCaseInsensitiveContains(text) }
-                            let other = viewModel.categorySuggestions.filter { !$0.localizedCaseInsensitiveContains(text) }
-                            return relevant + other
-                        }
-                    }()
-                    
-                    if !sortedSuggestions.isEmpty {
-                        ForEach(sortedSuggestions, id: \.self) { suggestion in
-                            Button {
-                                viewModel.category = suggestion
-                            } label: {
-                                HStack {
-                                    Text(suggestion)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                        .foregroundColor(.primary)
-                                    Spacer()
-                                    Image(systemName: "arrow.up.left")
-                                        .foregroundColor(.secondary)
-                                        .imageScale(.small)
-                                }
-                            }
-                        }
-                    }
-                } footer: {
-                    Text("Select an existing category or type a new one to assign it to the torrent.")
-                }
-
-                // MARK: Submit State Feedback
-                switch viewModel.submissionState {
-                case .success:
-                    Section {
-                        Label("Category updated successfully!", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    }
-                case .failure(let msg):
-                    Section {
-                        Label(msg, systemImage: "xmark.circle.fill")
-                            .foregroundStyle(.red)
-                    }
-                default:
-                    EmptyView()
-                }
-            }
-            .navigationTitle("Set Category")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if case .submitting = viewModel.submissionState {
-                        ProgressView()
-                    } else {
-                        Button("Apply") { submit() }
-                    }
-                }
-            }
-        }
-        .onAppear {
-            if let session {
-                viewModel.configure(session: session, torrentHash: torrentHash, currentCategory: currentCategory)
-                Task {
-                    await viewModel.loadCategorySuggestions()
-                }
-            }
-        }
-        .presentationSizing(.form)
+    init(torrent: Torrent, session: QBServerSession?, activeServer: ActiveServer, onSuccess: @escaping () -> Void) {
+        self.original = torrent.category
+        self.onSuccess = onSuccess
+        self._category = State(initialValue: torrent.category)
+        self._editor = State(initialValue: TorrentEditor(activeServer: activeServer, session: session, torrentHash: torrent.hash))
     }
 
-    // MARK: - Helpers
+    var body: some View {
+        SubmissionSheet(
+            title: "Set Category",
+            successMessage: "Category updated successfully!",
+            state: editor.state,
+            submit: { await editor.submit(.setCategory(category)) },
+            onSuccess: onSuccess
+        ) {
+            Section {
+                LabeledContent("Category") {
+                    TextField("None", text: $category)
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                }
 
-    private func submit() {
-        Task {
-            await viewModel.submit()
-            if case .success = viewModel.submissionState {
-                onSuccess()
-                try? await Task.sleep(for: .seconds(0.6))
-                dismiss()
+                SuggestionRows(suggestions: TorrentSuggestions.ranked(
+                    editor.suggestions, matching: category == original ? "" : category
+                )) { category = $0 }
+            } footer: {
+                Text("Select an existing category or type a new one to assign it to the torrent.")
             }
         }
+        .task { await editor.loadSuggestions(TorrentSuggestions.categories) }
     }
 }

@@ -4,68 +4,77 @@ import Testing
 
 @MainActor
 struct TorrentOrganizationSessionTests {
-    @Test("Organization mutations recover once and expose submission outcomes", arguments: [200, 403, 500])
-    func submissions(retryStatus: Int) async throws {
+    private func activeServer(transport: SessionTransport, password: String? = nil) -> ActiveServer {
         let profile = ServerProfile(host: "selected.local")
         let credentials = MemorySessionCredentials()
-        credentials.passwords[profile.id] = "secret"
+        credentials.passwords[profile.id] = password
+        let server = ActiveServer(sessionFactory: QBServerSessionFactory(makeService: { url, allowUntrustedSSL in
+            QBittorrentAPIService(baseURL: url, allowUntrustedSSL: allowUntrustedSSL, transport: transport)
+        }, credentials: credentials))
+        server.follow(profile, pollsAutomatically: false)
+        return server
+    }
+
+    @Test("Edit sheets recover once and expose submission outcomes", arguments: [200, 403, 500])
+    func submissions(retryStatus: Int) async throws {
         var counts: [String: Int] = [:]
         let transport = SessionTransport { request in
             #expect(request.url?.host == "selected.local")
             let path = try #require(request.url?.path)
-            counts[path, default: 0] += 1
             if path == "/api/v2/auth/login" { return (200, "Ok.", ["Set-Cookie": "SID=fresh; Path=/"]) }
+            guard ["setLocation", "setCategory", "addTags", "removeTags"].contains(request.url?.lastPathComponent) else {
+                return (200, "[]", [:])
+            }
+            counts[path, default: 0] += 1
             return (counts[path] == 1 ? 401 : retryStatus, "", [:])
         }
-        let session = try QBServerSession(profile: profile, service: QBittorrentAPIService(
-            baseURL: #require(profile.baseURL), transport: transport
-        ), credentials: credentials)
-        let move = MoveTorrentViewModel()
-        move.configure(session: session, torrentHash: "hash", currentPath: "/old")
-        move.savePath = "/new"
-        await move.submit()
-        if retryStatus == 200 {
-            guard case .success = move.submissionState else { Issue.record("Move should succeed"); return }
-        } else {
-            guard case .failure(let message) = move.submissionState else { Issue.record("Move should fail"); return }
-            #expect(!message.isEmpty)
-        }
-        let category = SetCategoryViewModel()
-        category.configure(session: session, torrentHash: "hash", currentCategory: "old")
-        category.category = ""
-        await category.submit()
-        if retryStatus == 200 {
-            guard case .success = category.submissionState else { Issue.record("Category should succeed"); return }
-        } else {
-            guard case .failure = category.submissionState else { Issue.record("Category should fail"); return }
-        }
-        let tags = SetTagsViewModel()
-        tags.configure(session: session, torrentHash: "hash", currentTagsString: "old, kept")
-        tags.removeTag("old")
-        tags.addTag(" new ")
-        await tags.submit()
-        if retryStatus == 200 {
-            guard case .success = tags.submissionState else { Issue.record("Tags should succeed"); return }
-            #expect(counts["/api/v2/torrents/removeTags"] == 2)
-        } else {
-            guard case .failure = tags.submissionState else { Issue.record("Tags should fail"); return }
-            #expect(counts["/api/v2/torrents/removeTags"] == nil)
+        let server = activeServer(transport: transport, password: "secret")
+        var edit = TagEdit(tags: ["old", "kept"])
+        edit.remove("old")
+        edit.add(" new ")
+        #expect(edit.action == .changeTags(adding: ["new"], removing: ["old"]))
+
+        for action in [.move(to: "/new"), .setCategory(""), edit.action] as [TorrentAction] {
+            let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+            #expect(editor.state == .idle)
+            await editor.submit(action)
+            if retryStatus == 200 {
+                #expect(editor.state == .success)
+            } else {
+                guard case .failure(let message) = editor.state else { Issue.record("\(action) should fail"); return }
+                #expect(!message.isEmpty)
+            }
+            // The sheet shows its own failure, so the list must not repeat it.
+            #expect(server.actionError == nil)
         }
         #expect(counts["/api/v2/torrents/setLocation"] == 2)
         #expect(counts["/api/v2/torrents/setCategory"] == 2)
         #expect(counts["/api/v2/torrents/addTags"] == 2)
-        #expect(counts["/api/v2/auth/login"] == (retryStatus == 200 ? 4 : 3))
+        #expect(counts["/api/v2/torrents/removeTags"] == (retryStatus == 200 ? 2 : nil))
         let bodies = transport.requests.compactMap { $0.httpBody.flatMap { String(data: $0, encoding: .utf8) } }
+        #expect(bodies.contains("hashes=hash&location=%2Fnew"))
         #expect(bodies.contains("hashes=hash&category="))
         #expect(bodies.contains("hashes=hash&tags=new"))
-        if retryStatus == 200 { #expect(bodies.contains("hashes=hash&tags=old")) }
+        #expect(bodies.contains("hashes=hash&tags=old") == (retryStatus == 200))
+    }
+
+    @Test("Unchanged tags send no request")
+    func unchangedTags() {
+        var edit = TagEdit(tags: ["kept"])
+        edit.add("  ")
+        edit.add("kept")
+        #expect(edit.action.operations(for: "hash").isEmpty)
+    }
+
+    @Test("An edit without a server fails")
+    func noServer() async {
+        let editor = TorrentEditor(activeServer: ActiveServer(), session: nil, torrentHash: "hash")
+        await editor.submit(.setCategory("x"))
+        #expect(editor.state == .failure("No active server connection."))
     }
 
     @Test("Tag suggestions recover from authentication rejection", arguments: [401, 403])
     func tagSuggestionRecovery(status: Int) async throws {
-        let profile = ServerProfile(host: "localhost")
-        let credentials = MemorySessionCredentials()
-        credentials.passwords[profile.id] = "secret"
         var reads = 0
         let transport = SessionTransport { request in
             if request.url?.path == "/api/v2/auth/login" {
@@ -74,40 +83,28 @@ struct TorrentOrganizationSessionTests {
             reads += 1
             return reads == 1 ? (status, "", [:]) : (200, "[\"restored\"]", [:])
         }
-        let session = try QBServerSession(profile: profile, service: QBittorrentAPIService(
-            baseURL: #require(profile.baseURL), transport: transport
-        ), credentials: credentials)
-        let tags = SetTagsViewModel()
-        tags.configure(session: session, torrentHash: "hash", currentTagsString: "")
-        await tags.loadTagSuggestions()
-        #expect(tags.tagSuggestions == ["restored"])
+        let server = activeServer(transport: transport, password: "secret")
+        let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+        await editor.loadSuggestions(TorrentSuggestions.tags)
+        #expect(editor.suggestions == ["restored"])
         #expect(reads == 2)
-        #expect(session.connectionStatus == .connected)
+        #expect(server.connectionStatus == .connected)
     }
 
     @Test("Suggestions log in once when the login is rejected")
     func rejectedSuggestions() async throws {
-        let profile = ServerProfile(host: "localhost")
-        let credentials = MemorySessionCredentials()
-        credentials.passwords[profile.id] = "wrong"
         let transport = SessionTransport { request in
             request.url?.path == "/api/v2/auth/login" ? (200, "Fails.", [:]) : (403, "", [:])
         }
-        let session = try QBServerSession(profile: profile, service: QBittorrentAPIService(
-            baseURL: #require(profile.baseURL), transport: transport
-        ), credentials: credentials)
-        let move = MoveTorrentViewModel()
-        move.configure(session: session, torrentHash: "hash", currentPath: "")
-        await move.loadSavePathSuggestions()
-        let add = AddTorrentViewModel()
-        add.configure(session: session)
-        await add.loadSavePathSuggestions()
+        let session = try #require(activeServer(transport: transport, password: "wrong").serverSession)
+        #expect(await TorrentSuggestions.savePaths(from: session).isEmpty)
+        #expect(await TorrentSuggestions.categories(from: session).isEmpty)
+        #expect(await TorrentSuggestions.tags(from: session).isEmpty)
         #expect(transport.requests.filter { $0.url?.path == "/api/v2/auth/login" }.count == 1)
     }
 
-    @Test("Organization suggestions retain sorting, deduplication, and empty-error fallback")
+    @Test("Suggestions are sorted and unique, and empty when the server fails")
     func suggestions() async throws {
-        let profile = ServerProfile(host: "localhost")
         let transport = SessionTransport { request in
             switch request.url?.path {
             case "/api/v2/app/defaultSavePath": return (200, "/Zulu", [:])
@@ -117,31 +114,27 @@ struct TorrentOrganizationSessionTests {
             default: return (200, "[]", [:])
             }
         }
-        let session = try QBServerSession(profile: profile, service: QBittorrentAPIService(
-            baseURL: #require(profile.baseURL), transport: transport
-        ), credentials: MemorySessionCredentials())
-        let move = MoveTorrentViewModel()
-        move.configure(session: session, torrentHash: "hash", currentPath: "/old")
-        await move.loadSavePathSuggestions()
-        #expect(move.savePathSuggestions == ["/alpha", "/Zulu"])
-        #expect(move.initialSavePath == "/old")
-        move.savePath = "   "
-        #expect(!move.canSubmit)
-        let category = SetCategoryViewModel()
-        category.configure(session: session, torrentHash: "hash", currentCategory: "old")
-        await category.loadCategorySuggestions()
-        #expect(category.categorySuggestions == ["alpha", "Beta"])
-        let tags = SetTagsViewModel()
-        tags.configure(session: session, torrentHash: "hash", currentTagsString: " old, old, kept, ")
-        #expect(tags.currentTags == ["old", "kept"])
-        await tags.loadTagSuggestions()
-        #expect(tags.tagSuggestions == ["alpha", "Zulu"])
+        let session = try #require(activeServer(transport: transport).serverSession)
+        #expect(await TorrentSuggestions.savePaths(from: session) == ["/alpha", "/Zulu"])
+        #expect(await TorrentSuggestions.categories(from: session) == ["alpha", "Beta"])
+        #expect(await TorrentSuggestions.tags(from: session) == ["alpha", "Zulu"])
         transport.handler = { _ in (500, "", [:]) }
-        await move.loadSavePathSuggestions()
-        await category.loadCategorySuggestions()
-        await tags.loadTagSuggestions()
-        #expect(move.savePathSuggestions.isEmpty)
-        #expect(category.categorySuggestions.isEmpty)
-        #expect(tags.tagSuggestions.isEmpty)
+        #expect(await TorrentSuggestions.savePaths(from: session).isEmpty)
+        #expect(await TorrentSuggestions.categories(from: session).isEmpty)
+        #expect(await TorrentSuggestions.tags(from: session).isEmpty)
+    }
+
+    @Test("Typed text puts matching suggestions first")
+    func ranking() {
+        let paths = ["/archive", "/Movies", "/tv"]
+        #expect(TorrentSuggestions.ranked(paths, matching: "") == paths)
+        #expect(TorrentSuggestions.ranked(paths, matching: "mov") == ["/Movies", "/archive", "/tv"])
+    }
+
+    @Test("A torrent's tags ignore spaces, repeats, and empty names")
+    func tagParsing() {
+        var torrent = Torrent(hash: "hash", name: "Name", state: .downloading, progress: 0, size: 1)
+        torrent.tags = " old, old, kept, "
+        #expect(torrent.tagSet == ["old", "kept"])
     }
 }

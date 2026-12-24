@@ -7,21 +7,15 @@ import SwiftUI
 
 struct TorrentDetailView: View {
     let torrent: Torrent
+    /// The session that `torrent` came from.
     let session: QBServerSession?
-    let onPause: () -> Void
-    let onResume: () -> Void
-    let onDelete: (Bool) -> Void
-    let onMove: (String) -> Void
+    let activeServer: ActiveServer
 
     @Environment(\.dismiss) private var dismiss
     @State private var showDeleteConfirm = false
     @State private var showMoveSheet = false
     @State private var showCategorySheet = false
     @State private var showTagsSheet = false
-
-    private var isPaused: Bool {
-        [TorrentState.pausedDL, .pausedUP, .stoppedDL, .stoppedUP].contains(torrent.state)
-    }
 
     var body: some View {
         List {
@@ -80,49 +74,26 @@ struct TorrentDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .alert("Delete \"\(torrent.name)\"?", isPresented: $showDeleteConfirm) {
             Button("Delete Torrent Only", role: .destructive) {
-                onDelete(false)
+                activeServer.start(.delete(files: false), on: torrent, in: session)
                 dismiss()
             }
             Button("Delete With Files", role: .destructive) {
-                onDelete(true)
+                activeServer.start(.delete(files: true), on: torrent, in: session)
                 dismiss()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Are you sure you want to delete this torrent?")
         }
+        // After a change, this screen closes so that the user returns to the refreshed list.
         .sheet(isPresented: $showMoveSheet) {
-            MoveTorrentView(
-                session: session,
-                torrentHash: torrent.hash,
-                currentPath: torrent.savePath,
-                onSuccess: {
-                    // When move succeeds, we close the sheet.
-                    // The detail view dismisses itself so the user goes back to the list
-                    // which will auto-refresh via the ViewModel.
-                    dismiss()
-                }
-            )
+            MoveTorrentView(torrent: torrent, session: session, activeServer: activeServer) { dismiss() }
         }
         .sheet(isPresented: $showCategorySheet) {
-            SetCategoryView(
-                session: session,
-                torrentHash: torrent.hash,
-                currentCategory: torrent.category,
-                onSuccess: {
-                    dismiss()
-                }
-            )
+            SetCategoryView(torrent: torrent, session: session, activeServer: activeServer) { dismiss() }
         }
         .sheet(isPresented: $showTagsSheet) {
-            SetTagsView(
-                session: session,
-                torrentHash: torrent.hash,
-                currentTags: torrent.tags,
-                onSuccess: {
-                    dismiss()
-                }
-            )
+            SetTagsView(torrent: torrent, session: session, activeServer: activeServer) { dismiss() }
         }
     }
 
@@ -130,14 +101,14 @@ struct TorrentDetailView: View {
     
     private var bottomActionRow: some View {
         HStack(spacing: 0) {
-            if isPaused {
+            if torrent.state.isPaused {
                 actionButton(title: "Resume", icon: "play.fill", color: .green, identifier: "resume_torrent_button") {
-                    onResume()
+                    activeServer.start(.resume, on: torrent, in: session)
                     dismiss()
                 }
             } else {
                 actionButton(title: "Pause", icon: "pause.fill", color: .orange, identifier: "pause_torrent_button") {
-                    onPause()
+                    activeServer.start(.pause, on: torrent, in: session)
                     dismiss()
                 }
             }

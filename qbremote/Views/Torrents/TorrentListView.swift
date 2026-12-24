@@ -96,15 +96,9 @@ struct TorrentListView: View {
             selection = nil
         }
         .sheet(item: $selection) { selection in
-            let (torrent, session) = (selection.torrent, selection.session)
             NavigationStack {
                 TorrentDetailView(
-                    torrent: torrent,
-                    session: session,
-                    onPause:  { Task { await activeServer.pause(torrent: torrent, in: session) } },
-                    onResume: { Task { await activeServer.resume(torrent: torrent, in: session) } },
-                    onDelete: { deleteFiles in Task { await activeServer.delete(torrent: torrent, deleteFiles: deleteFiles, in: session) } },
-                    onMove:   { location in Task { await activeServer.move(torrent: torrent, to: location, in: session) } }
+                    torrent: selection.torrent, session: selection.session, activeServer: activeServer
                 )
             }
             .presentationDragIndicator(.visible)
@@ -219,6 +213,22 @@ struct TorrentListView: View {
 
     private var torrentList: some View {
         List {
+            if let actionError = activeServer.actionError {
+                HStack {
+                    Image(systemName: "xmark.octagon.fill")
+                        .foregroundStyle(.red)
+                    Text(actionError)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Dismiss", systemImage: "xmark") { activeServer.dismissActionError() }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                }
+                .listRowBackground(Color.red.opacity(0.1))
+                .accessibilityIdentifier("action_error_banner")
+            }
+
             // Non-fatal error banner (stale data still showing)
             if let errorMsg = activeServer.error {
                 HStack {

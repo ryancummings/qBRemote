@@ -27,6 +27,8 @@ final class ActiveServer {
     private(set) var profileID: UUID?
     private(set) var serverSession: QBServerSession?
     private(set) var pendingHashes: Set<String> = []
+    /// The last failed torrent action. A successful refresh does not clear it.
+    private(set) var actionError: String?
 
     var connectionStatus: ConnectionStatus {
         if let fixtureStatus { return fixtureStatus }
@@ -91,6 +93,7 @@ final class ActiveServer {
         stats = nil
         lastUpdated = nil
         error = nil
+        actionError = nil
         pendingHashes = []
         isLoading = false
 
@@ -204,34 +207,57 @@ final class ActiveServer {
     // Each action takes the session that its torrent came from. A torrent hash can exist on
     // two servers, so an action never runs on a server that the app switched to later.
 
-    func pause(torrent: Torrent, in session: QBServerSession?) async {
-        await run(.pauseTorrents(hashes: [torrent.hash]), on: torrent, in: session)
-    }
-
-    func resume(torrent: Torrent, in session: QBServerSession?) async {
-        await run(.resumeTorrents(hashes: [torrent.hash]), on: torrent, in: session)
-    }
-
-    func delete(torrent: Torrent, deleteFiles: Bool = false, in session: QBServerSession?) async {
-        await run(.deleteTorrents(hashes: [torrent.hash], deleteFiles: deleteFiles), on: torrent, in: session)
-    }
-
-    func move(torrent: Torrent, to location: String, in session: QBServerSession?) async {
-        await run(.setTorrentLocation(hashes: [torrent.hash], location: location), on: torrent, in: session)
-    }
-
-    private func run(_ operation: QBOperation<Void>, on torrent: Torrent, in session: QBServerSession?) async {
-        guard let session, session === serverSession else { return }
-        pendingHashes.insert(torrent.hash)
-        // `follow` clears the pending torrents of the previous server.
-        defer { if serverSession === session { pendingHashes.remove(torrent.hash) } }
-        do {
-            try await session.run(operation)
-        } catch {
-            guard serverSession === session else { return }
-            self.error = error.localizedDescription
+    /// Starts an action from the detail screen, which closes. A failure appears in `actionError`.
+    func start(_ action: TorrentAction, on torrent: Torrent, in session: QBServerSession?) {
+        Task {
+            do {
+                try await perform(action, on: torrent.hash, in: session)
+            } catch is CancellationError {
+                return
+            } catch {
+                // After a rejected login, `error` already explains why the list stopped.
+                guard serverSession === session, session?.isLoginRejected != true else { return }
+                actionError = "Could not \(action.verb) \"\(torrent.name)\". \(error.localizedDescription)"
+            }
         }
-        guard serverSession === session else { return }
-        await refreshAutomatically()
+    }
+
+    /// Runs an action and returns when the server has answered. The list then refreshes,
+    /// and the torrent stays pending until that refresh ends.
+    func perform(_ action: TorrentAction, on hash: String, in session: QBServerSession?) async throws {
+        guard let session else { throw TorrentActionError.noServer }
+        guard session === serverSession else { throw TorrentActionError.serverChanged }
+        actionError = nil
+        pendingHashes.insert(hash)
+        // After a failure too, because the server may have applied part of the action.
+        defer { refreshPending(hash, in: session) }
+        for operation in action.operations(for: hash) {
+            try await session.run(operation)
+        }
+    }
+
+    private func refreshPending(_ hash: String, in session: QBServerSession) {
+        Task {
+            guard serverSession === session else { return }
+            await refreshAutomatically()
+            // `follow` clears the pending torrents of the previous server.
+            if serverSession === session { pendingHashes.remove(hash) }
+        }
+    }
+
+    func dismissActionError() {
+        actionError = nil
+    }
+}
+
+enum TorrentActionError: LocalizedError {
+    case noServer
+    case serverChanged
+
+    var errorDescription: String? {
+        switch self {
+        case .noServer:      return "No active server connection."
+        case .serverChanged: return "The app now follows a different server. Open the torrent again."
+        }
     }
 }
