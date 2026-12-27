@@ -58,6 +58,7 @@ struct TorrentFileRow: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
 
             Menu {

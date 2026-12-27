@@ -277,6 +277,7 @@ struct TorrentListView: View {
         }
         .listStyle(.plain)
         .listRowSpacing(10)
+        .contentMargins(.top, 10, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
     }

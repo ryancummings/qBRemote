@@ -78,16 +78,22 @@ struct TorrentControlSessionTests {
 
     @Test("One action covers several torrents, and names their number when it fails")
     func severalTorrents() async throws {
+        let started = SessionGate()
+        let answer = SessionGate()
         let transport = SessionTransport { request in
-            request.httpMethod == "POST" ? (500, "", [:]) : (200, "[]", [:])
+            guard request.httpMethod == "POST" else { return (200, "[]", [:]) }
+            started.open()
+            await answer.wait()
+            return (500, "", [:])
         }
         let server = makeServer(transport)
         server.follow(ServerProfile(host: "localhost"), pollsAutomatically: false)
         let other = Torrent(hash: "other", name: "Other", state: .downloading, progress: 0, size: 100)
         server.start(.pause, on: [], in: server.serverSession)
         server.start(.pause, on: [target, other], in: server.serverSession)
-        while server.pendingHashes.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        await started.wait()
         #expect(server.pendingHashes == ["target", "other"])
+        answer.open()
         try await finish(server)
         #expect(transport.requests.filter { $0.httpMethod == "POST" }.map(\.httpBody) == [Data("hashes=target|other".utf8)])
         #expect(server.actionError?.hasPrefix("Could not pause 2 torrents.") == true)

@@ -5,7 +5,10 @@ struct StateBadge: View {
     let state: TorrentState
 
     var body: some View {
+        // A list otherwise reserves a wide column for the icon.
         Label(state.displayName, systemImage: state.icon)
+            .labelReservedIconWidth(0)
+            .labelIconToTitleSpacing(4)
             .font(.caption2)
             .fontWeight(.medium)
             .padding(.horizontal, 8)
