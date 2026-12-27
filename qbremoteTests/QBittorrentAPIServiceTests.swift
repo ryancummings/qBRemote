@@ -62,6 +62,59 @@ struct QBittorrentAPIServiceTests {
         #expect(String(data: try #require(request.httpBody), encoding: .utf8) == "username=user%2Bname&password=p%26ss%20word")
     }
 
+    @Test("Login accepts the 204 reply and the cookie name of qBittorrent 5.2", arguments: [
+        "QBT_SID_8080=ab+c/d; HttpOnly; SameSite=Strict; expires=Tue, 05-Jan-2027 10:00:00 GMT; path=/",
+        "proxy=1; path=/, QBT_SID_8080=ab+c/d; HttpOnly; path=/"
+    ])
+    func loginWithPortCookie(header: String) async throws {
+        let transport = makeTransport(statusCode: 204, headers: ["Set-Cookie": header])
+        let service = makeService(transport: transport)
+
+        let cookie = try await service.login(username: "admin", password: "admin")
+        #expect(cookie == "QBT_SID_8080=ab+c/d")
+        try await service.pauseTorrents(hashes: ["a"])
+        #expect(transport.requests.last?.value(forHTTPHeaderField: "Cookie") == cookie)
+
+        // A new session restores the same string from the Keychain.
+        let restored = makeService(transport: transport)
+        restored.setSessionCookie(cookie)
+        try await restored.pauseTorrents(hashes: ["a"])
+        #expect(transport.requests.last?.value(forHTTPHeaderField: "Cookie") == cookie)
+    }
+
+    @Test("Login accepts a 204 reply without a cookie")
+    func loginNoContent() async throws {
+        let service = makeService(transport: makeTransport(statusCode: 204))
+
+        #expect(try await service.login(username: "admin", password: "admin") == "")
+    }
+
+    @Test("A torrent that the server refuses is an error", arguments: [(200, "Fails."), (409, "Conflict")])
+    func refusedTorrent(status: Int, body: String) async throws {
+        let service = makeService(transport: makeTransport(statusCode: status, data: Data(body.utf8)))
+
+        for add in [
+            { try await service.addTorrentByURL("magnet:?xt=urn:btih:abc", savePath: "") },
+            { try await service.addTorrentByData(Data([1]), filename: "a.torrent", savePath: "") }
+        ] as [() async throws -> Void] {
+            do {
+                try await add()
+                Issue.record("Expected an error")
+            } catch QBError.torrentNotAdded {}
+        }
+    }
+
+    @Test("Every state that qBittorrent sends has a name and a filter", arguments: [
+        ("queuedDL", "Queued", TorrentFilter.downloading), ("queuedUP", "Queued", .seeding),
+        ("forcedDL", "Downloading", .downloading), ("forcedUP", "Seeding", .seeding),
+        ("metaDL", "Fetching Metadata", .downloading), ("forcedMetaDL", "Fetching Metadata", .downloading)
+    ])
+    func torrentStates(raw: String, name: String, filter: TorrentFilter) throws {
+        let state = try JSONDecoder().decode([TorrentState].self, from: Data("[\"\(raw)\"]".utf8))[0]
+        #expect(state.displayName == name)
+        #expect(state.filter == filter)
+    }
+
     @Test("Login accepts Ok without an SID cookie")
     func loginWithoutSID() async throws {
         let service = makeService(transport: makeTransport(data: Data("Ok.".utf8)))
