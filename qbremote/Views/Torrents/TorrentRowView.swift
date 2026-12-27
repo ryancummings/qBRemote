@@ -75,9 +75,7 @@ struct TorrentRowView: View {
                     .monospacedDigit()
                 Spacer(minLength: 8)
                 if !torrent.category.isEmpty {
-                    Label(torrent.category, systemImage: "folder")
-                        .labelReservedIconWidth(0)
-                        .labelIconToTitleSpacing(4)
+                    CompactLabel(torrent.category, systemImage: "folder")
                         .lineLimit(1)
                 }
             }

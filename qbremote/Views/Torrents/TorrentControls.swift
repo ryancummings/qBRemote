@@ -1,14 +1,29 @@
 import SwiftUI
 
+/// An icon next to its text. In a list, `Label` reserves a wide column for the icon.
+struct CompactLabel: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: systemImage).accessibilityHidden(true)
+            Text(title)
+        }
+    }
+}
+
 /// The state of a torrent as a small coloured label.
 struct StateBadge: View {
     let state: TorrentState
 
     var body: some View {
-        // A list otherwise reserves a wide column for the icon.
-        Label(state.displayName, systemImage: state.icon)
-            .labelReservedIconWidth(0)
-            .labelIconToTitleSpacing(4)
+        CompactLabel(state.displayName, systemImage: state.icon)
             .font(.caption2)
             .fontWeight(.medium)
             .padding(.horizontal, 8)
