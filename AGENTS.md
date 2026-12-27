@@ -55,7 +55,7 @@ SwiftUI view
 - Keep browsing rules in `TorrentBrowsing`. Preserve search, status, sorting, and tag-match mode when changing servers.
 - Reset category, tags, location, and tracker only on an actual server change or explicit clear. Polling must retain selected values that disappear.
 - Send the `Referer` header and the manual session cookie with authenticated requests.
-- Keep `httpCookieAcceptPolicy` set to `.never` because the app owns cookie storage.
+- Keep `httpCookieAcceptPolicy` set to `.never` and `httpCookieStorage` set to `nil`, because the app owns cookie storage. The policy alone does not stop the system from storing cookies.
 - Add network failure modes to `QBError` with user-facing descriptions.
 - Put passwords and cookies in `KeychainService`, under the profile UUID.
 - Give every new SwiftData model property a default value.

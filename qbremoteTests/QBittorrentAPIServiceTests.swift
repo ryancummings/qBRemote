@@ -27,6 +27,8 @@ struct QBittorrentAPIServiceTests {
         let transport = URLSessionQBittorrentTransport(allowUntrustedSSL: false)
 
         #expect(transport.configuration.httpCookieAcceptPolicy == .never)
+        #expect(transport.configuration.httpCookieStorage == nil)
+        #expect(!transport.configuration.httpShouldSetCookies)
     }
 
     @Test("Authenticated requests include the Referer and manual SID cookie")

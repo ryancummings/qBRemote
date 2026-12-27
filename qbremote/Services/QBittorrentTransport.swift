@@ -20,7 +20,12 @@ final class URLSessionQBittorrentTransport: QBittorrentTransport {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 60
+        // The app saves and sends the session cookie itself. The policy alone does not stop the
+        // system from storing cookies. A stored one would hide a rejected password, and would go to
+        // another server on the same host, because cookies ignore the port.
         configuration.httpCookieAcceptPolicy = .never
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
 
         let delegate = allowUntrustedSSL ? SSLBypassDelegate() : nil
         self.configuration = configuration
