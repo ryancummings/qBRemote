@@ -49,6 +49,7 @@ final class ActiveServer {
     private var mayRetryLogin: Bool { retryRequests > usedRetryRequests }
     private var retryRequests = 0
     private var usedRetryRequests = 0
+    private var wasInBackground = false
     /// The last refresh stayed forbidden after a good login. Polling then waits like after a
     /// rejected login, because each poll would send the password again.
     private var isRefreshForbidden = false
@@ -122,14 +123,17 @@ final class ActiveServer {
         switch phase {
         case .active:
             isAppActive = true
+            // Reopening the app counts as a retry. It is not granted earlier, because the refresh
+            // after a torrent action can still run in the background and would use it up.
+            if wasInBackground { retryRequests += 1 }
+            wasInBackground = false
             startPolling()
         case .inactive:
             isAppActive = false
             stopPolling()
         case .background:
             isAppActive = false
-            // Reopening the app counts as a retry.
-            retryRequests += 1
+            wasInBackground = true
             stopPolling()
         @unknown default:
             break
@@ -166,16 +170,17 @@ final class ActiveServer {
         let rejections = session.loginRejections
         // A retry requested during this refresh, such as by an app reopen, is for the next one.
         let requests = retryRequests
-        let isJudged = await refresh()
+        let isAccepted = await refresh()
         // After a network failure the server has not judged the login yet, so the retry stays open.
+        // The same goes for a refresh that only shared the result of an earlier rejected login.
         // A cancelled refresh can still have had its login rejected.
-        if serverSession === session, isJudged || session.loginRejections > rejections {
+        if serverSession === session, isAccepted || session.loginRejections > rejections {
             usedRetryRequests = max(usedRetryRequests, requests)
         }
     }
 
     /// Refreshes now, even after a rejected login. Use this for a request from the user.
-    /// - Returns: Whether the server accepted or refused the login.
+    /// - Returns: Whether the server accepted the login. `loginRejections` counts the refusals.
     @discardableResult
     func refresh() async -> Bool {
         guard let session = serverSession else { return false }
@@ -203,8 +208,6 @@ final class ActiveServer {
             switch error as? QBError {
             case .unauthorized, .forbidden:
                 isRefreshForbidden = true
-                return true
-            case .loginFailed:
                 return true
             default:
                 return false

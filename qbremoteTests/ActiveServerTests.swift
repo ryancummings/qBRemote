@@ -275,6 +275,56 @@ struct ActiveServerTests {
         #expect(logins == 2)
     }
 
+    @Test("A torrent action that outlasts a background rejection leaves the reopen its one retry", arguments: [false, true])
+    func backgroundRejectionDuringAction(reopensFirst: Bool) async throws {
+        let actionStarted = SessionGate()
+        let finishAction = SessionGate()
+        let loginStarted = SessionGate()
+        let finishLogin = SessionGate()
+        let profile = fastProfile()
+        let credentials = MemorySessionCredentials()
+        credentials.cookies[profile.id] = "saved"
+        credentials.passwords[profile.id] = "wrong"
+        var isExpired = false
+        var logins = 0
+        let transport = SessionTransport { request in
+            switch request.url?.lastPathComponent {
+            case "setLocation":
+                actionStarted.open()
+                await finishAction.wait()
+                return (500, "", [:])
+            case "login":
+                logins += 1
+                loginStarted.open()
+                await finishLogin.wait()
+                return (200, "Fails.", [:])
+            default:
+                return isExpired ? (403, "", [:]) : reply(to: request)
+            }
+        }
+        let server = makeServer(transport, credentials)
+        server.follow(profile)
+        try await eventually { server.lastUpdated != nil }
+        let action = Task { try? await server.perform(.move(to: "/new"), on: "hash", in: server.serverSession) }
+        await actionStarted.wait()
+        isExpired = true
+        await loginStarted.wait()
+        server.scenePhaseChanged(to: .background)
+        finishLogin.open()
+        try await eventually { server.serverSession?.isLoginRejected == true }
+        try await Task.sleep(for: .milliseconds(50))
+
+        // Neither the refresh after the action nor the shared old rejection may use up the retry.
+        if reopensFirst { server.scenePhaseChanged(to: .active) } else { finishAction.open() }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(logins == 1)
+        if reopensFirst { finishAction.open() } else { server.scenePhaseChanged(to: .active) }
+        try await eventually { logins == 2 }
+        await action.value
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(logins == 2)
+    }
+
     @Test("A login that another workflow finds rejected also stops polling")
     func rejectedLoginInSheet() async throws {
         let profile = ServerProfile(host: "localhost", pollingInterval: 0.2)
