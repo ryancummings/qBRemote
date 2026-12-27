@@ -22,11 +22,12 @@ struct TorrentDetailView: View {
     /// The files shown here. The files screen shows the rest.
     private static let filePreviewCount = 5
 
-    init(torrent: Torrent, session: QBServerSession?, activeServer: ActiveServer) {
+    /// - Parameter files: Files that are already loaded, for tests.
+    init(torrent: Torrent, session: QBServerSession?, activeServer: ActiveServer, files: TorrentFiles? = nil) {
         self.opened = torrent
         self.session = session
         self.activeServer = activeServer
-        self._files = State(initialValue: TorrentFiles(session: session, torrentHash: torrent.hash))
+        self._files = State(initialValue: files ?? TorrentFiles(session: session, torrentHash: torrent.hash))
     }
 
     /// The latest values from the list. A hash can exist on two servers, so another server's
