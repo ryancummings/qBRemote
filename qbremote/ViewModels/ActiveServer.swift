@@ -167,20 +167,20 @@ final class ActiveServer {
             if error == nil, case .error(let message) = session.connectionStatus { error = message }
             return
         }
-        let rejections = session.loginRejections
+        let logins = session.authenticationGeneration
         // A retry requested during this refresh, such as by an app reopen, is for the next one.
         let requests = retryRequests
         let isAccepted = await refresh()
         // After a network failure the server has not judged the login yet, so the retry stays open.
-        // The same goes for a refresh that only shared the result of an earlier rejected login.
+        // The same goes for a refresh that only shared a login that started before it.
         // A cancelled refresh can still have had its login rejected.
-        if serverSession === session, isAccepted || session.loginRejections > rejections {
+        if serverSession === session, isAccepted || session.lastRejectedLogin > logins {
             usedRetryRequests = max(usedRetryRequests, requests)
         }
     }
 
     /// Refreshes now, even after a rejected login. Use this for a request from the user.
-    /// - Returns: Whether the server accepted the login. `loginRejections` counts the refusals.
+    /// - Returns: Whether the server accepted the login. The session records refusals.
     @discardableResult
     func refresh() async -> Bool {
         guard let session = serverSession else { return false }

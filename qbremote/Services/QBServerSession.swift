@@ -125,8 +125,11 @@ final class QBServerSession {
     /// login does not count: it concerns one operation, such as a move to a protected folder.
     /// Automatic work must then wait, because repeated bad logins can get the IP address banned.
     private(set) var isLoginRejected = false
-    /// Counts rejections, so that a workflow can tell whether its own attempt was rejected.
-    private(set) var loginRejections = 0
+    /// Numbers the login attempts. With `lastRejectedLogin`, a workflow can tell whether a login
+    /// that started after a given moment was rejected.
+    private(set) var authenticationGeneration = 0
+    /// The number of the last login that the server refused, or 0.
+    private(set) var lastRejectedLogin = 0
 
     private let profileID: UUID
     private let username: String
@@ -134,7 +137,6 @@ final class QBServerSession {
     private let service: any QBSessionAdapter
     private let credentials: any QBSessionCredentials
     private var loginTask: Task<Void, Error>?
-    private var authenticationGeneration = 0
     private var activeOperations = 0
     private var failureRevision = 0
 
@@ -227,6 +229,7 @@ final class QBServerSession {
         guard isCurrent() else { throw QBError.loginFailed("The server's settings changed. Try again.") }
         invalidateCookie()
         authenticationGeneration += 1
+        let attempt = authenticationGeneration
         connectionStatus = .connecting
         let service = self.service
         let credentials = self.credentials
@@ -249,7 +252,7 @@ final class QBServerSession {
             } catch {
                 let error = Self.loginError(from: error)
                 // Record it here, because the operation that waits for this login can be cancelled.
-                if case QBError.loginFailed = error { self?.recordRejectedLogin(error) }
+                if case QBError.loginFailed = error { self?.recordRejectedLogin(error, attempt: attempt) }
                 throw error
             }
         }
@@ -258,9 +261,9 @@ final class QBServerSession {
         try await task.value
     }
 
-    private func recordRejectedLogin(_ error: any Error) {
+    private func recordRejectedLogin(_ error: any Error, attempt: Int) {
         isLoginRejected = true
-        loginRejections += 1
+        lastRejectedLogin = attempt
         failureRevision += 1
         connectionStatus = .error(error.localizedDescription)
     }

@@ -244,8 +244,8 @@ struct ActiveServerTests {
         #expect(logins == 1)
     }
 
-    @Test("A login rejected in the background leaves the reopen its one retry", arguments: [false, true])
-    func backgroundRejection(afterRetry: Bool) async throws {
+    @Test("A login rejected in the background leaves the reopen its one retry", arguments: [false, true], [false, true])
+    func backgroundRejection(afterRetry: Bool, reopensFirst: Bool) async throws {
         let started = SessionGate()
         let finish = SessionGate()
         let profile = fastProfile()
@@ -264,12 +264,20 @@ struct ActiveServerTests {
         if afterRetry { server.retry() }
         await started.wait()
         server.scenePhaseChanged(to: .background)
-        finish.open()
-        try await eventually { server.serverSession?.isLoginRejected == true }
-        // Let the cancelled refresh end before the app reopens.
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(logins == 1)
-        server.scenePhaseChanged(to: .active)
+        if reopensFirst {
+            // The answer can arrive only after the reopen, whose refresh then waits for the old login.
+            server.scenePhaseChanged(to: .active)
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(logins == 1)
+            finish.open()
+        } else {
+            finish.open()
+            try await eventually { server.serverSession?.isLoginRejected == true }
+            // Let the cancelled refresh end before the app reopens.
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(logins == 1)
+            server.scenePhaseChanged(to: .active)
+        }
         try await eventually { logins == 2 }
         try await Task.sleep(for: .milliseconds(100))
         #expect(logins == 2)
