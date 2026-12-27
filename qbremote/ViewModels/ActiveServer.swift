@@ -44,9 +44,16 @@ final class ActiveServer {
     private var pollingTask: Task<Void, Never>?
     private var pollsAutomatically = true
     private var isAppActive = true
-    /// Lets automatic refreshes try a rejected login once more. A retry or an app reopen sets it.
-    /// Without it, polling waits, because repeated bad logins can make qBittorrent ban the IP address.
-    private var mayRetryLogin = false
+    /// The number of the newest login when a retry or an app reopen last allowed one more.
+    /// The rejection of any later login uses up that permission, whichever workflow started it.
+    private var retryGrantedAtLogin: Int?
+    /// Lets automatic refreshes try a rejected login once more. Without it, polling waits,
+    /// because repeated bad logins can make qBittorrent ban the IP address.
+    private var mayRetryLogin: Bool {
+        guard let retryGrantedAtLogin, let serverSession else { return false }
+        return serverSession.lastRejectedLogin <= retryGrantedAtLogin
+    }
+    private var wasInBackground = false
     /// The last refresh stayed forbidden after a good login. Polling then waits like after a
     /// rejected login, because each poll would send the password again.
     private var isRefreshForbidden = false
@@ -88,7 +95,7 @@ final class ActiveServer {
         name = profile?.displayName ?? ""
         url = profile?.baseURL?.absoluteString ?? ""
         serverSession = nil
-        mayRetryLogin = false
+        retryGrantedAtLogin = nil
         isRefreshForbidden = false
         browsing.torrents = []
         stats = nil
@@ -112,7 +119,7 @@ final class ActiveServer {
 
     /// Refreshes now and resumes polling, including after a rejected login.
     func retry() {
-        mayRetryLogin = true
+        retryGrantedAtLogin = serverSession?.authenticationGeneration
         startPolling()
     }
 
@@ -120,14 +127,17 @@ final class ActiveServer {
         switch phase {
         case .active:
             isAppActive = true
+            // Reopening the app counts as a retry. It is not granted earlier, because the refresh
+            // after a torrent action can still run in the background and would use it up.
+            if wasInBackground { retryGrantedAtLogin = serverSession?.authenticationGeneration }
+            wasInBackground = false
             startPolling()
         case .inactive:
             isAppActive = false
             stopPolling()
         case .background:
             isAppActive = false
-            // Reopening the app counts as a retry.
-            mayRetryLogin = true
+            wasInBackground = true
             stopPolling()
         @unknown default:
             break
@@ -161,17 +171,15 @@ final class ActiveServer {
             if error == nil, case .error(let message) = session.connectionStatus { error = message }
             return
         }
-        let rejections = session.loginRejections
-        let isJudged = await refresh()
+        let grant = retryGrantedAtLogin
+        let isAccepted = await refresh()
         // After a network failure the server has not judged the login yet, so the retry stays open.
-        // A cancelled refresh can still have had its login rejected.
-        if serverSession === session, isJudged || session.loginRejections > rejections {
-            mayRetryLogin = false
-        }
+        // A retry granted during this refresh, such as by an app reopen, is for the next one.
+        if serverSession === session, isAccepted, retryGrantedAtLogin == grant { retryGrantedAtLogin = nil }
     }
 
     /// Refreshes now, even after a rejected login. Use this for a request from the user.
-    /// - Returns: Whether the server accepted or refused the login.
+    /// - Returns: Whether the server accepted the login. The session records refusals.
     @discardableResult
     func refresh() async -> Bool {
         guard let session = serverSession else { return false }
@@ -199,8 +207,6 @@ final class ActiveServer {
             switch error as? QBError {
             case .unauthorized, .forbidden:
                 isRefreshForbidden = true
-                return true
-            case .loginFailed:
                 return true
             default:
                 return false
