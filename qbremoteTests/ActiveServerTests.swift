@@ -244,6 +244,37 @@ struct ActiveServerTests {
         #expect(logins == 1)
     }
 
+    @Test("A login rejected in the background leaves the reopen its one retry", arguments: [false, true])
+    func backgroundRejection(afterRetry: Bool) async throws {
+        let started = SessionGate()
+        let finish = SessionGate()
+        let profile = fastProfile()
+        let credentials = MemorySessionCredentials()
+        credentials.passwords[profile.id] = "wrong"
+        var logins = 0
+        let transport = SessionTransport { request in
+            guard request.url?.path == "/api/v2/auth/login" else { return (403, "", [:]) }
+            logins += 1
+            started.open()
+            await finish.wait()
+            return (200, "Fails.", [:])
+        }
+        let server = makeServer(transport, credentials)
+        server.follow(profile)
+        if afterRetry { server.retry() }
+        await started.wait()
+        server.scenePhaseChanged(to: .background)
+        finish.open()
+        try await eventually { server.serverSession?.isLoginRejected == true }
+        // Let the cancelled refresh end before the app reopens.
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(logins == 1)
+        server.scenePhaseChanged(to: .active)
+        try await eventually { logins == 2 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(logins == 2)
+    }
+
     @Test("A login that another workflow finds rejected also stops polling")
     func rejectedLoginInSheet() async throws {
         let profile = ServerProfile(host: "localhost", pollingInterval: 0.2)

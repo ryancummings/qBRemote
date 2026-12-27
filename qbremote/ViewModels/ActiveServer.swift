@@ -46,7 +46,9 @@ final class ActiveServer {
     private var isAppActive = true
     /// Lets automatic refreshes try a rejected login once more. A retry or an app reopen sets it.
     /// Without it, polling waits, because repeated bad logins can make qBittorrent ban the IP address.
-    private var mayRetryLogin = false
+    private var mayRetryLogin: Bool { retryRequests > usedRetryRequests }
+    private var retryRequests = 0
+    private var usedRetryRequests = 0
     /// The last refresh stayed forbidden after a good login. Polling then waits like after a
     /// rejected login, because each poll would send the password again.
     private var isRefreshForbidden = false
@@ -88,7 +90,7 @@ final class ActiveServer {
         name = profile?.displayName ?? ""
         url = profile?.baseURL?.absoluteString ?? ""
         serverSession = nil
-        mayRetryLogin = false
+        usedRetryRequests = retryRequests
         isRefreshForbidden = false
         browsing.torrents = []
         stats = nil
@@ -112,7 +114,7 @@ final class ActiveServer {
 
     /// Refreshes now and resumes polling, including after a rejected login.
     func retry() {
-        mayRetryLogin = true
+        retryRequests += 1
         startPolling()
     }
 
@@ -127,7 +129,7 @@ final class ActiveServer {
         case .background:
             isAppActive = false
             // Reopening the app counts as a retry.
-            mayRetryLogin = true
+            retryRequests += 1
             stopPolling()
         @unknown default:
             break
@@ -162,11 +164,13 @@ final class ActiveServer {
             return
         }
         let rejections = session.loginRejections
+        // A retry requested during this refresh, such as by an app reopen, is for the next one.
+        let requests = retryRequests
         let isJudged = await refresh()
         // After a network failure the server has not judged the login yet, so the retry stays open.
         // A cancelled refresh can still have had its login rejected.
         if serverSession === session, isJudged || session.loginRejections > rejections {
-            mayRetryLogin = false
+            usedRetryRequests = max(usedRetryRequests, requests)
         }
     }
 
