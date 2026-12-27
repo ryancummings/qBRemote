@@ -313,7 +313,7 @@ struct ActiveServerTests {
         let server = makeServer(transport, credentials)
         server.follow(profile)
         try await eventually { server.lastUpdated != nil }
-        let action = Task { try? await server.perform(.move(to: "/new"), on: "hash", in: server.serverSession) }
+        let action = Task { try? await server.perform(.move(to: "/new"), on: ["hash"], in: server.serverSession) }
         await actionStarted.wait()
         isExpired = true
         await loginStarted.wait()

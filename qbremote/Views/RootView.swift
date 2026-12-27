@@ -68,7 +68,13 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             activeServer.scenePhaseChanged(to: phase)
-            if phase == .background { BackgroundRefresh.schedule() }
+            if phase != .active, !isDemoMode, let lastUpdated = activeServer.lastUpdated {
+                WidgetPublisher.publish(activeServer.torrents, serverName: activeServer.name, date: lastUpdated)
+            }
+            if phase == .background { Task { await BackgroundRefresh.schedule() } }
+        }
+        .onChange(of: activeServer.profileID) { previous, _ in
+            if previous != nil { WidgetPublisher.clear() }
         }
         .onChange(of: activeServer.lastUpdated) { _, lastUpdated in
             guard lastUpdated != nil, !isDemoMode, let activeProfile, activeProfile.id == activeServer.profileID else { return }

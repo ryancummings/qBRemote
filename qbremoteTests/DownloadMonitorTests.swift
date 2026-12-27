@@ -69,9 +69,14 @@ struct DownloadMonitorTests {
 
         notifier.isAllowed = true
         _ = await monitor().setEnabled(true)
-        await monitor().refreshInBackground(profile)
+        #expect(await monitor().refreshInBackground(profile) == nil)
         monitor().noteRefresh(of: [], from: ServerProfile(host: "other.local"))
-        await monitor().refreshInBackground(profile)
+        #expect(await monitor().refreshInBackground(profile) == nil)
+
+        // The widget still needs the torrents while notifications are off.
+        _ = await monitor().setEnabled(false)
+        monitor().noteRefresh(of: [], from: profile)
+        #expect(await monitor().refreshInBackground(profile)?.count == 2)
         #expect(notifier.posts.isEmpty)
     }
 

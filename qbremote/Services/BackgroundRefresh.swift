@@ -2,13 +2,13 @@ import BackgroundTasks
 import Foundation
 import SwiftData
 
-/// Schedules and runs the app's background refresh.
+/// Schedules and runs the app's background refresh, for notifications and the widget.
 @MainActor
 enum BackgroundRefresh {
 
     /// Asks iOS for one refresh. iOS picks the time, at the earliest after 15 minutes.
-    static func schedule() {
-        guard DownloadMonitor.shared.isEnabled else {
+    static func schedule() async {
+        guard await isNeeded() else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: DownloadMonitor.taskIdentifier)
             return
         }
@@ -24,11 +24,18 @@ enum BackgroundRefresh {
 
     static func run(in container: ModelContainer) async {
         // Each run needs a new request.
-        schedule()
-        guard !DemoServer.isInUse else { return }
+        await schedule()
+        guard await isNeeded() else { return }
         let descriptor = FetchDescriptor<ServerProfile>(sortBy: [SortDescriptor(\.createdAt)])
         guard let profiles = try? container.mainContext.fetch(descriptor),
               let profile = ActiveServer.profile(in: profiles) else { return }
-        await DownloadMonitor.shared.refreshInBackground(profile)
+        guard let torrents = await DownloadMonitor.shared.refreshInBackground(profile) else { return }
+        WidgetPublisher.publish(torrents, serverName: profile.displayName)
+    }
+
+    private static func isNeeded() async -> Bool {
+        guard !DemoServer.isInUse else { return false }
+        if DownloadMonitor.shared.isEnabled { return true }
+        return await WidgetPublisher.isInUse()
     }
 }

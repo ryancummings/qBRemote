@@ -49,35 +49,38 @@ final class DownloadMonitor {
     func setEnabled(_ isEnabled: Bool) async -> Bool {
         let isAllowed = isEnabled ? await notifier.requestPermission() : true
         defaults.set(isEnabled && isAllowed, forKey: Self.enabledKey)
-        if !self.isEnabled { save(nil) }
         return isAllowed
     }
 
     /// Records what the user can already see in the app, so that it causes no notification later.
     func noteRefresh(of torrents: [Torrent], from profile: ServerProfile) {
-        guard isEnabled else { return }
         save(Record(
             profileID: profile.id, revision: profile.lastUpdated,
             finished: finished(in: torrents, before: knownFinished(for: profile) ?? [])
         ))
     }
 
-    /// Fetches the torrents once and reports the ones that finished since the last record.
-    func refreshInBackground(_ profile: ServerProfile) async {
-        guard isEnabled, let known = knownFinished(for: profile) else { return }
-        if record?.isLoginRejected == true, record?.revision == profile.lastUpdated { return }
-        guard let session = try? sessionFactory.session(for: profile) else { return }
+    /// Fetches the torrents once. If notifications are on, reports the ones that finished since the
+    /// last record.
+    /// - Returns: The torrents, or `nil` if the app never connected to this server or cannot now.
+    @discardableResult
+    func refreshInBackground(_ profile: ServerProfile) async -> [Torrent]? {
+        guard let known = knownFinished(for: profile) else { return nil }
+        if record?.isLoginRejected == true, record?.revision == profile.lastUpdated { return nil }
+        guard let session = try? sessionFactory.session(for: profile) else { return nil }
         do {
             let torrents = try await session.run(.torrents())
             let finished = finished(in: torrents, before: known)
             save(Record(profileID: profile.id, revision: profile.lastUpdated, finished: finished))
             let names = torrents.filter { finished.contains($0.hash) && !known.contains($0.hash) }.map(\.name)
-            if !names.isEmpty { await notifier.post(names, server: profile.displayName) }
+            if isEnabled, !names.isEmpty { await notifier.post(names, server: profile.displayName) }
+            return torrents
         } catch {
-            guard session.isLoginRejected else { return }
+            guard session.isLoginRejected else { return nil }
             var rejected = Record(profileID: profile.id, revision: profile.lastUpdated, finished: known)
             rejected.isLoginRejected = true
             save(rejected)
+            return nil
         }
     }
 
@@ -94,10 +97,10 @@ final class DownloadMonitor {
         }.map(\.hash))
     }
 
-    private func save(_ record: Record?) {
+    private func save(_ record: Record) {
         guard record != self.record else { return }
         self.record = record
-        defaults.set(record.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.recordKey)
+        defaults.set(try? JSONEncoder().encode(record), forKey: Self.recordKey)
     }
 }
 
