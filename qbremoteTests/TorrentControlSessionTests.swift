@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct TorrentControlSessionTests {
     enum Control: CaseIterable, Sendable {
-        case pause, resume, delete, deleteFiles, move, category, tags
+        case pause, resume, delete, deleteFiles, move, category, tags, files
 
         var path: String {
             switch self {
@@ -15,6 +15,7 @@ struct TorrentControlSessionTests {
             case .move:                 return "/api/v2/torrents/setLocation"
             case .category:             return "/api/v2/torrents/setCategory"
             case .tags:                 return "/api/v2/torrents/addTags"
+            case .files:                return "/api/v2/torrents/filePrio"
             }
         }
 
@@ -26,6 +27,7 @@ struct TorrentControlSessionTests {
             case .move:           return "hashes=target&location=%2Fdownloads"
             case .category:       return "hashes=target&category="
             case .tags:           return "hashes=target&tags=new"
+            case .files:          return "hash=target&id=0|2&priority=0"
             }
         }
 
@@ -38,6 +40,7 @@ struct TorrentControlSessionTests {
             case .move:        return .move(to: "/downloads")
             case .category:    return .setCategory("")
             case .tags:        return .changeTags(adding: ["new"], removing: [])
+            case .files:       return .setFilePriority(.skip, indexes: [0, 2])
             }
         }
     }

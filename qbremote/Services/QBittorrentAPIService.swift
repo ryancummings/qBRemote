@@ -280,6 +280,20 @@ final class QBittorrentAPIService: QBSessionAdapter {
         try await postForm(path: "/api/v2/torrents/removeTags", body: body)
     }
 
+    // MARK: - Files
+
+    func getTorrentFiles(hash: String) async throws -> [TorrentFile] {
+        let url = baseURL.appending(path: "/api/v2/torrents/files")
+            .appending(queryItems: [URLQueryItem(name: "hash", value: hash)])
+        let (data, _) = try await performRequest(authenticatedGET(url: url))
+        return try await decode([TorrentFile].self, from: data)
+    }
+
+    func setFilePriority(hash: String, indexes: [Int], priority: FilePriority) async throws {
+        let ids = indexes.map(String.init).joined(separator: "|")
+        try await postForm(path: "/api/v2/torrents/filePrio", body: "hash=\(hash)&id=\(ids)&priority=\(priority.rawValue)")
+    }
+
     // MARK: - Private Helpers
 
     private func authenticatedGET(url: URL) throws -> URLRequest {

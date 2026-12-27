@@ -21,4 +21,7 @@ protocol QBittorrentAPIServiceProtocol: AnyObject, Sendable {
     func getTorrentTags() async throws -> [String]
     func addTorrentTags(hashes: [String], tags: [String]) async throws
     func removeTorrentTags(hashes: [String], tags: [String]) async throws
+
+    func getTorrentFiles(hash: String) async throws -> [TorrentFile]
+    func setFilePriority(hash: String, indexes: [Int], priority: FilePriority) async throws
 }

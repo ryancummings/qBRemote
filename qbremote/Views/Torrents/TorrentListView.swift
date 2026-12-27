@@ -214,19 +214,7 @@ struct TorrentListView: View {
     private var torrentList: some View {
         List {
             if let actionError = activeServer.actionError {
-                HStack {
-                    Image(systemName: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
-                    Text(actionError)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Dismiss", systemImage: "xmark") { activeServer.dismissActionError() }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                }
-                .listRowBackground(Color.red.opacity(0.1))
-                .accessibilityIdentifier("action_error_banner")
+                ActionErrorRow(message: actionError) { activeServer.dismissActionError() }
             }
 
             // Non-fatal error banner (stale data still showing)

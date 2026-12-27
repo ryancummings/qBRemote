@@ -190,13 +190,13 @@ final class qbremoteUITests: XCTestCase {
         torrentRow.tap()
         
         // 3. Tap pause button
-        // The Actions section might be off-screen on smaller devices, so scroll down first
-        app.swipeUp()
-        let pauseBtn = app.buttons["pause_torrent_button"]
+        let pauseBtn = app.buttons["pause_torrent_button"].firstMatch
         XCTAssertTrue(pauseBtn.waitForExistence(timeout: 5.0))
         pauseBtn.tap()
-        
-        // 4. Since pause dismisses the sheet, wait to be back on the list
+
+        // 4. The screen stays open and shows the new state
+        XCTAssertTrue(app.buttons["resume_torrent_button"].firstMatch.waitForExistence(timeout: 5.0))
+        app.buttons["Done"].tap()
         XCTAssertTrue(torrentRow.waitForExistence(timeout: 5.0))
     }
     

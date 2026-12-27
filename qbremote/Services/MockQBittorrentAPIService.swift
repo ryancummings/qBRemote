@@ -50,9 +50,8 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
                 
                 torrent.downloadSpeed = Self.fluctuate(torrent.downloadSpeed, in: 300_000...6_000_000)
 
-                // Add downloaded bytes. The sample torrents start with only their progress set.
                 let bytesDownloaded = torrent.downloadSpeed
-                torrent.completed = max(torrent.completed, Int(torrent.progress * Double(torrent.size))) + bytesDownloaded
+                torrent.completed += bytesDownloaded
                 torrent.downloaded += bytesDownloaded
                 
                 // Update progress
@@ -300,5 +299,34 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
                 mockTorrents[i].tags = currentTags.joined(separator: ",")
             }
         }
+    }
+
+    // MARK: - Files
+
+    private var filePriorities: [String: [Int: FilePriority]] = [:]
+
+    /// Films get a subtitle and a text file, and everything else is a single file.
+    func getTorrentFiles(hash: String) async throws -> [TorrentFile] {
+        if let requestError { throw requestError }
+        guard let torrent = mockTorrents.first(where: { $0.hash == hash }) else { throw QBError.requestFailed(404) }
+        var parts = [(name: torrent.name, size: torrent.size)]
+        if torrent.category == "Movies" {
+            parts = [
+                (name: "\(torrent.name)/\(torrent.name).mkv", size: torrent.size - 86_000),
+                (name: "\(torrent.name)/Subtitles/English.srt", size: 82_000),
+                (name: "\(torrent.name)/Read Me.txt", size: 4_000)
+            ]
+        }
+        return parts.enumerated().map { index, part in
+            TorrentFile(
+                index: index, name: part.name, size: part.size, progress: torrent.progress,
+                priority: filePriorities[hash]?[index] ?? .normal
+            )
+        }
+    }
+
+    func setFilePriority(hash: String, indexes: [Int], priority: FilePriority) async throws {
+        if let requestError { throw requestError }
+        for index in indexes { filePriorities[hash, default: [:]][index] = priority }
     }
 }

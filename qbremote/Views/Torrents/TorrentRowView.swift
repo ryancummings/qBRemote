@@ -62,20 +62,3 @@ struct TorrentRowView: View {
         .opacity(isPending ? 0.55 : 1)
     }
 }
-
-// MARK: - State Badge
-
-private struct StateBadge: View {
-    let state: TorrentState
-
-    var body: some View {
-        Label(state.displayName, systemImage: state.icon)
-            .font(.caption2)
-            .fontWeight(.medium)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(state.color.opacity(0.15))
-            .foregroundStyle(state.color)
-            .clipShape(Capsule())
-    }
-}

@@ -18,6 +18,12 @@ extension QBOperation where Value == [Torrent] {
     }
 }
 
+extension QBOperation where Value == [TorrentFile] {
+    static func torrentFiles(hash: String) -> Self {
+        Self { try await $0.getTorrentFiles(hash: hash) }
+    }
+}
+
 extension QBOperation where Value == GlobalStats {
     static var globalStats: Self {
         Self { try await $0.getGlobalStats() }
@@ -81,6 +87,10 @@ extension QBOperation where Value == Void {
 
     static func removeTorrentTags(hashes: [String], tags: [String]) -> Self {
         Self { try await $0.removeTorrentTags(hashes: hashes, tags: tags) }
+    }
+
+    static func setFilePriority(hash: String, indexes: [Int], priority: FilePriority) -> Self {
+        Self { try await $0.setFilePriority(hash: hash, indexes: indexes, priority: priority) }
     }
 }
 
