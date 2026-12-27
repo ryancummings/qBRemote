@@ -7,7 +7,13 @@ import SwiftUI
 
 struct TorrentListView: View {
     let activeServer: ActiveServer
-    @State private var selection: TorrentSelection?
+    @State private var opened: OpenedTorrent?
+    @State private var isSelecting = false
+    @State private var selectedHashes: Set<String> = []
+    /// Why a deletion did not start.
+    @State private var selectionNotice: String?
+    @State private var deletion: TorrentGroup?
+    @State private var categoryChange: TorrentGroup?
     @State private var showAddTorrent = false
     @State private var showFilterSheet = false
 
@@ -16,10 +22,13 @@ struct TorrentListView: View {
         VStack(spacing: 0) {
             // Fixed Top Bar explicitly in layout instead of relying on safeAreaInset which is buggy with ScrollViews on iOS 17
             VStack(spacing: 0) {
-                FilterPickerView(
-                    activeFilter: $browsing.activeFilter,
-                    connectionStateID: "\(activeServer.url)-\(activeServer.connectionStatus.label)"
-                )
+                HStack(spacing: 0) {
+                    selectionToggle
+                    FilterPickerView(
+                        activeFilter: $browsing.activeFilter,
+                        connectionStateID: "\(activeServer.url)-\(activeServer.connectionStatus.label)"
+                    )
+                }
                 Divider()
             }
             .background(.bar)
@@ -28,7 +37,18 @@ struct TorrentListView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if UIDevice.current.userInterfaceIdiom != .pad, let stats = activeServer.stats {
+            if isSelecting {
+                TorrentSelectionBar(
+                    torrents: selectedTorrents,
+                    notice: selectionNotice,
+                    perform: { action in
+                        activeServer.start(action, on: selectedTorrents, in: activeServer.serverSession)
+                        endSelection()
+                    },
+                    setCategory: { categoryChange = group(selectedTorrents, isSelection: true) },
+                    delete: { deletion = group(selectedTorrents, isSelection: true) }
+                )
+            } else if UIDevice.current.userInterfaceIdiom != .pad, let stats = activeServer.stats {
                 HStack(spacing: 16) {
                     Label("DL: \(stats.downloadSpeed.speedString)", systemImage: "arrow.down")
                         .foregroundStyle(.blue)
@@ -62,6 +82,10 @@ struct TorrentListView: View {
 
             // Primary Actions — top-right (Sort, Add)
             ToolbarItemGroup(placement: .primaryAction) {
+                if isSelecting {
+                    Button(isAllSelected ? "Select None" : "Select All") { toggleAll() }
+                        .accessibilityIdentifier("select_all_button")
+                }
                 Menu {
                     Picker("Sort By", selection: $browsing.activeSortOption) {
                         ForEach(TorrentSortOption.allCases) { option in
@@ -92,13 +116,35 @@ struct TorrentListView: View {
             }
         }
         .onChange(of: activeServer.serverSession.map(ObjectIdentifier.init)) { _, _ in
-            // The torrent belongs to the previous session. Another window can switch servers.
-            selection = nil
+            // The torrents belong to the previous session. Another window can switch servers.
+            opened = nil
+            deletion = nil
+            categoryChange = nil
+            endSelection()
         }
-        .sheet(item: $selection) { selection in
+        .onChange(of: selectedHashes) { _, _ in selectionNotice = nil }
+        .alert(
+            deletion?.deletionTitle ?? "",
+            isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+            presenting: deletion
+        ) { group in
+            Button(group.torrents.count == 1 ? "Delete Torrent Only" : "Delete Torrents Only", role: .destructive) {
+                delete(group, files: false)
+            }
+            Button("Delete With Files", role: .destructive) { delete(group, files: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Deleted files cannot be restored.")
+        }
+        .sheet(item: $categoryChange) { group in
+            SetCategoryView(torrents: group.torrents, session: group.session, activeServer: activeServer, isSelection: group.isSelection) {
+                endSelection()
+            }
+        }
+        .sheet(item: $opened) { opened in
             NavigationStack {
                 TorrentDetailView(
-                    torrent: selection.torrent, session: selection.session, activeServer: activeServer
+                    torrent: opened.torrent, session: opened.session, activeServer: activeServer
                 )
             }
             .presentationDragIndicator(.visible)
@@ -214,19 +260,7 @@ struct TorrentListView: View {
     private var torrentList: some View {
         List {
             if let actionError = activeServer.actionError {
-                HStack {
-                    Image(systemName: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
-                    Text(actionError)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Dismiss", systemImage: "xmark") { activeServer.dismissActionError() }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                }
-                .listRowBackground(Color.red.opacity(0.1))
-                .accessibilityIdentifier("action_error_banner")
+                ActionErrorRow(message: actionError) { activeServer.dismissActionError() }
             }
 
             // Non-fatal error banner (stale data still showing)
@@ -242,105 +276,135 @@ struct TorrentListView: View {
             }
 
             ForEach(activeServer.browsing.filteredTorrents) { torrent in
-                Button {
-                    selection = TorrentSelection(torrent: torrent, session: activeServer.serverSession)
-                } label: {
-                    TorrentRowView(
-                        torrent: torrent,
-                        isPending: activeServer.pendingHashes.contains(torrent.hash)
-                    )
-                }
-                .accessibilityIdentifier("torrent_row_\(torrent.name)")
-                .buttonStyle(.plain)
+                row(torrent)
             }
         }
         .listStyle(.plain)
+        .listRowSpacing(10)
+        .contentMargins(.top, 10, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground))
     }
 
-}
-
-struct FilterPickerView: View {
-    @Binding var activeFilter: TorrentFilter
-    let connectionStateID: String
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    // Lead-in spacer for consistent padding when resetting scroll
-                    Color.clear
-                        .frame(width: 8) // 8 (frame) + 8 (HStack spacing) = 16px padding
-                        .id("FILTER_START")
-                    
-                    ForEach(TorrentFilter.allCases, id: \.self) { filter in
-                        FilterChip(
-                            title: filter.rawValue,
-                            icon: filter.icon,
-                            isSelected: activeFilter == filter
-                        ) {
-                            activeFilter = filter
-                        }
-                        .id(filter)
-                    }
-                    
-                    Color.clear
-                        .frame(width: 16)
+    private func row(_ torrent: Torrent) -> some View {
+        TorrentRowView(
+            torrent: torrent,
+            isPending: activeServer.pendingHashes.contains(torrent.hash),
+            isSelected: isSelecting ? selectedHashes.contains(torrent.hash) : nil,
+            onTap: {
+                if isSelecting {
+                    selectedHashes.formSymmetricDifference([torrent.hash])
+                } else {
+                    opened = OpenedTorrent(torrent: torrent, session: activeServer.serverSession)
                 }
+            },
+            perform: { activeServer.start($0, on: [torrent], in: activeServer.serverSession) }
+        )
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if !isSelecting { pauseResumeButton(torrent).tint(torrent.state.isPaused ? .green : .orange) }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // No destructive role, because that removes the row before the user confirms.
+            if !isSelecting {
+                Button("Delete", systemImage: "trash") { deletion = group([torrent]) }.tint(.red)
+                Button("Category", systemImage: "folder") { categoryChange = group([torrent]) }.tint(.blue)
             }
-            .frame(height: 52)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-            .contentShape(Rectangle())
-            .background {
-                GeometryReader { geo in
-                    Color.clear
-                        .onChange(of: geo.size.width) { _, _ in
-                            // Smoothly scroll back to start instead of recreating view with .id()
-                            withAnimation(.spring(duration: 0.3)) {
-                                proxy.scrollTo("FILTER_START", anchor: .leading)
-                            }
-                        }
+        }
+        .contextMenu {
+            if !isSelecting {
+                pauseResumeButton(torrent)
+                Button("Set Category", systemImage: "folder") { categoryChange = group([torrent]) }
+                Button("Select", systemImage: "checkmark.circle") {
+                    isSelecting = true
+                    selectedHashes = [torrent.hash]
                 }
-            }
-            .onChange(of: connectionStateID) { _, _ in
-                // Also reset on server switch
-                withAnimation(.spring(duration: 0.3)) {
-                    proxy.scrollTo("FILTER_START", anchor: .leading)
-                }
+                Button("Delete", systemImage: "trash", role: .destructive) { deletion = group([torrent]) }
             }
         }
     }
-}
 
-// MARK: - Filter Chip
+    private func pauseResumeButton(_ torrent: Torrent) -> some View {
+        let isPaused = torrent.state.isPaused
+        return Button(isPaused ? "Resume" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill") {
+            activeServer.start(isPaused ? .resume : .pause, on: [torrent], in: activeServer.serverSession)
+        }
+    }
 
-private struct FilterChip: View {
-    let title: String
-    let icon: String
-    let isSelected: Bool
-    let action: () -> Void
+    // MARK: - Selection
 
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.subheadline)
-                .fontWeight(isSelected ? .semibold : .regular)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(isSelected ? Color.accentColor : Color.primary.opacity(0.1))
-                .foregroundStyle(isSelected ? .white : .primary)
-                .clipShape(Capsule())
-                .frame(minHeight: 44)
+    /// Only torrents in view count, so that an action never reaches one that a filter hides.
+    private var selectedTorrents: [Torrent] {
+        activeServer.browsing.filteredTorrents.filter { selectedHashes.contains($0.hash) }
+    }
+
+    private var selectionToggle: some View {
+        Button {
+            if isSelecting { endSelection() } else { isSelecting = true }
+        } label: {
+            Label(isSelecting ? "Stop Selecting" : "Select Torrents",
+                  systemImage: isSelecting ? "xmark.circle.fill" : "checklist")
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .animation(.easeInOut(duration: 0.15), value: isSelected)
+        .foregroundStyle(isSelecting ? Color.accentColor : Color.primary)
+        .padding(.leading, 8)
+        .accessibilityIdentifier("select_torrents_button")
+    }
+
+    private var isAllSelected: Bool {
+        selectedTorrents.count == activeServer.browsing.filteredTorrents.count
+    }
+
+    private func toggleAll() {
+        selectedHashes = isAllSelected ? [] : Set(activeServer.browsing.filteredTorrents.map(\.hash))
+    }
+
+    private func endSelection() {
+        isSelecting = false
+        selectedHashes = []
+        selectionNotice = nil
+    }
+
+    private func group(_ torrents: [Torrent], isSelection: Bool = false) -> TorrentGroup {
+        TorrentGroup(torrents: torrents, session: activeServer.serverSession, isSelection: isSelection)
+    }
+
+    private func delete(_ group: TorrentGroup, files: Bool) {
+        let action = TorrentAction.delete(files: files)
+        if !group.isSelection {
+            activeServer.start(action, on: group.torrents, in: group.session)
+        } else if !activeServer.startIfShown(action, on: group.torrents, in: group.session) {
+            selectionNotice = "Nothing deleted, because the list changed. Check your selection."
+            return
+        }
+        endSelection()
     }
 }
 
 /// The torrent on the detail screen, with the session it came from.
-private struct TorrentSelection: Identifiable {
+private struct OpenedTorrent: Identifiable {
     let torrent: Torrent
     let session: QBServerSession?
 
     var id: String { torrent.id }
+}
+
+/// The torrents that an alert or a sheet is about, with the session they came from.
+private struct TorrentGroup: Identifiable {
+    let id = UUID()
+    let torrents: [Torrent]
+    let session: QBServerSession?
+    /// The user selected the torrents in the list, instead of opening one torrent's menu.
+    let isSelection: Bool
+
+    var deletionTitle: String {
+        if torrents.count == 1, let torrent = torrents.first { return "Delete \"\(torrent.name)\"?" }
+        return "Delete \(torrents.count) torrents?"
+    }
 }

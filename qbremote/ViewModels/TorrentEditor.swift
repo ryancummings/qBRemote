@@ -7,7 +7,7 @@ enum SubmissionState: Equatable {
     case failure(String)
 }
 
-/// Runs one edit sheet for a torrent: its suggestions and its submission state.
+/// Runs one edit sheet for one or more torrents: its suggestions and its submission state.
 /// The sheet keeps only the user's input.
 @Observable
 final class TorrentEditor {
@@ -16,12 +16,15 @@ final class TorrentEditor {
 
     private let activeServer: ActiveServer
     private let session: QBServerSession?
-    private let torrentHash: String
+    private let hashes: [String]
+    private let onlyIfShown: Bool
 
-    init(activeServer: ActiveServer, session: QBServerSession?, torrentHash: String) {
+    /// - Parameter onlyIfShown: Refuse to submit when the filters hide one of the torrents by then.
+    init(activeServer: ActiveServer, session: QBServerSession?, hashes: [String], onlyIfShown: Bool = false) {
         self.activeServer = activeServer
         self.session = session
-        self.torrentHash = torrentHash
+        self.hashes = hashes
+        self.onlyIfShown = onlyIfShown
     }
 
     func loadSuggestions(_ load: (QBServerSession) async -> [String]) async {
@@ -30,9 +33,13 @@ final class TorrentEditor {
     }
 
     func submit(_ action: TorrentAction) async {
+        guard !onlyIfShown || activeServer.browsing.showsAll(hashes) else {
+            state = .failure("The list changed, and some selected torrents are no longer shown. Check your selection and try again.")
+            return
+        }
         state = .submitting
         do {
-            try await activeServer.perform(action, on: torrentHash, in: session)
+            try await activeServer.perform(action, on: hashes, in: session)
             state = .success
         } catch {
             state = .failure(error.localizedDescription)

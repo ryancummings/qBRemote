@@ -35,7 +35,7 @@ struct TorrentOrganizationSessionTests {
         #expect(edit.action == .changeTags(adding: ["new"], removing: ["old"]))
 
         for action in [.move(to: "/new"), .setCategory(""), edit.action] as [TorrentAction] {
-            let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+            let editor = TorrentEditor(activeServer: server, session: server.serverSession, hashes: ["hash"])
             #expect(editor.state == .idle)
             await editor.submit(action)
             if retryStatus == 200 {
@@ -58,17 +58,31 @@ struct TorrentOrganizationSessionTests {
         #expect(bodies.contains("hashes=hash&tags=old") == (retryStatus == 200))
     }
 
+    @Test("Setting a category creates it first, also when it exists", arguments: [200, 409])
+    func newCategory(createStatus: Int) async {
+        let transport = SessionTransport { request in
+            (request.url?.lastPathComponent == "createCategory" ? createStatus : 200, "[]", [:])
+        }
+        let server = activeServer(transport: transport)
+        let editor = TorrentEditor(activeServer: server, session: server.serverSession, hashes: ["hash"])
+        await editor.submit(.setCategory("New One"))
+        #expect(editor.state == .success)
+        let changes = transport.requests.filter { $0.httpMethod == "POST" }
+        #expect(changes.map { $0.url?.lastPathComponent } == ["createCategory", "setCategory"])
+        #expect(changes.first?.httpBody == Data("category=New%20One&savePath=".utf8))
+    }
+
     @Test("Unchanged tags send no request")
     func unchangedTags() {
         var edit = TagEdit(tags: ["kept"])
         edit.add("  ")
         edit.add("kept")
-        #expect(edit.action.operations(for: "hash").isEmpty)
+        #expect(edit.action.operations(for: ["hash"]).isEmpty)
     }
 
     @Test("An edit without a server fails")
     func noServer() async {
-        let editor = TorrentEditor(activeServer: ActiveServer(), session: nil, torrentHash: "hash")
+        let editor = TorrentEditor(activeServer: ActiveServer(), session: nil, hashes: ["hash"])
         await editor.submit(.setCategory("x"))
         #expect(editor.state == .failure("No active server connection."))
     }
@@ -84,7 +98,7 @@ struct TorrentOrganizationSessionTests {
             return reads == 1 ? (status, "", [:]) : (200, "[\"restored\"]", [:])
         }
         let server = activeServer(transport: transport, password: "secret")
-        let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+        let editor = TorrentEditor(activeServer: server, session: server.serverSession, hashes: ["hash"])
         await editor.loadSuggestions(TorrentSuggestions.tags)
         #expect(editor.suggestions == ["restored"])
         #expect(reads == 2)

@@ -17,7 +17,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var activeServer = ActiveServer()
+    @State private var activeServer = ActiveServer(downloadMonitor: .shared)
     @State private var selectedTab: Tab = .torrents
     @State private var showAddServer = false
     @State private var showSettings = false
@@ -68,6 +68,13 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             activeServer.scenePhaseChanged(to: phase)
+            if phase != .active, !isDemoMode, let lastUpdated = activeServer.lastUpdated {
+                WidgetPublisher.publish(activeServer.torrents, serverName: activeServer.name, date: lastUpdated)
+            }
+            if phase == .background { Task { await BackgroundRefresh.schedule() } }
+        }
+        .onChange(of: activeServer.profileID) { previous, _ in
+            if previous != nil { WidgetPublisher.clear() }
         }
         .onAppear {
             activeServer.follow(activeProfile)

@@ -181,13 +181,13 @@ final class QBittorrentAPIService: QBSessionAdapter {
 
     // MARK: - Add Torrents
 
-    func addTorrentByURL(_ magnetOrURL: String, savePath: String) async throws {
+    func addTorrentByURL(_ magnetOrURL: String, options: AddTorrentOptions) async throws {
         var body = "urls=\(magnetOrURL.urlEncoded)"
-        if !savePath.isEmpty { body += "&savepath=\(savePath.urlEncoded)" }
+        for field in options.fields { body += "&\(field.name)=\(field.value.urlEncoded)" }
         try await add(formRequest(path: "/api/v2/torrents/add", body: body))
     }
 
-    func addTorrentByData(_ data: Data, filename: String, savePath: String) async throws {
+    func addTorrentByData(_ data: Data, filename: String, options: AddTorrentOptions) async throws {
         let boundary = "Boundary-\(UUID().uuidString)"
         var request = URLRequest(url: baseURL.appending(path: "/api/v2/torrents/add"))
         request.httpMethod = "POST"
@@ -202,11 +202,10 @@ final class QBittorrentAPIService: QBSessionAdapter {
         body.append("Content-Type: application/x-bittorrent\r\n\r\n".utf8Data)
         body.append(data)
         body.append("\r\n".utf8Data)
-        // save path part (if provided)
-        if !savePath.isEmpty {
+        for field in options.fields {
             body.append("--\(boundary)\r\n".utf8Data)
-            body.append("Content-Disposition: form-data; name=\"savepath\"\r\n\r\n".utf8Data)
-            body.append("\(savePath)\r\n".utf8Data)
+            body.append("Content-Disposition: form-data; name=\"\(field.name)\"\r\n\r\n".utf8Data)
+            body.append("\(field.value)\r\n".utf8Data)
         }
         body.append("--\(boundary)--\r\n".utf8Data)
         request.httpBody = body
@@ -253,6 +252,14 @@ final class QBittorrentAPIService: QBSessionAdapter {
         try await postForm(path: "/api/v2/torrents/setCategory", body: body)
     }
 
+    func createCategory(_ category: String) async throws {
+        do {
+            try await postForm(path: "/api/v2/torrents/createCategory", body: "category=\(category.urlEncoded)&savePath=")
+        } catch QBError.requestFailed(409) {
+            // It exists already, or the name is not allowed. Setting it on a torrent then fails.
+        }
+    }
+
     func getTorrentTags() async throws -> [String] {
         do {
             let request = try authenticatedGET(url: baseURL.appending(path: "/api/v2/torrents/tags"))
@@ -278,6 +285,20 @@ final class QBittorrentAPIService: QBSessionAdapter {
     func removeTorrentTags(hashes: [String], tags: [String]) async throws {
         let body = "hashes=\(hashes.joined(separator: "|"))&tags=\(tags.joined(separator: ",").urlEncoded)"
         try await postForm(path: "/api/v2/torrents/removeTags", body: body)
+    }
+
+    // MARK: - Files
+
+    func getTorrentFiles(hash: String) async throws -> [TorrentFile] {
+        let url = baseURL.appending(path: "/api/v2/torrents/files")
+            .appending(queryItems: [URLQueryItem(name: "hash", value: hash)])
+        let (data, _) = try await performRequest(authenticatedGET(url: url))
+        return try await decode([TorrentFile].self, from: data)
+    }
+
+    func setFilePriority(hash: String, indexes: [Int], priority: FilePriority) async throws {
+        let ids = indexes.map(String.init).joined(separator: "|")
+        try await postForm(path: "/api/v2/torrents/filePrio", body: "hash=\(hash)&id=\(ids)&priority=\(priority.rawValue)")
     }
 
     // MARK: - Private Helpers

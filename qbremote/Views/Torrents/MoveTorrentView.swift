@@ -15,7 +15,7 @@ struct MoveTorrentView: View {
         self.original = torrent.savePath
         self.onSuccess = onSuccess
         self._savePath = State(initialValue: torrent.savePath)
-        self._editor = State(initialValue: TorrentEditor(activeServer: activeServer, session: session, torrentHash: torrent.hash))
+        self._editor = State(initialValue: TorrentEditor(activeServer: activeServer, session: session, hashes: [torrent.hash]))
     }
 
     var body: some View {

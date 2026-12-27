@@ -265,7 +265,7 @@ nonisolated struct Torrent: Identifiable, Decodable {
         downloadSpeed: Int = 0,
         uploadSpeed: Int = 0,
         size: Int,
-        completed: Int = 0,
+        completed: Int? = nil,
         seedCount: Int = 0,
         leechCount: Int = 0,
         savePath: String = "/downloads",
@@ -286,7 +286,7 @@ nonisolated struct Torrent: Identifiable, Decodable {
         self.downloadSpeed = downloadSpeed
         self.uploadSpeed = uploadSpeed
         self.size = size
-        self.completed = completed
+        self.completed = completed ?? Int(progress * Double(size))
         self.seedCount = seedCount
         self.leechCount = leechCount
         self.savePath = savePath

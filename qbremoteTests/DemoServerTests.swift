@@ -35,7 +35,7 @@ struct DemoServerTests {
         server.follow(DemoServer.profiles.first, pollsAutomatically: false)
         await server.refresh()
         let torrent = try #require(server.torrents.first { $0.state == .downloading })
-        try await server.perform(.pause, on: torrent.hash, in: server.serverSession)
+        try await server.perform(.pause, on: [torrent.hash], in: server.serverSession)
         await server.refresh()
         #expect(server.torrents.first { $0.hash == torrent.hash }?.state == .pausedDL)
     }

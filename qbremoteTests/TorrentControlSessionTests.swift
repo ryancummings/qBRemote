@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct TorrentControlSessionTests {
     enum Control: CaseIterable, Sendable {
-        case pause, resume, delete, deleteFiles, move, category, tags
+        case pause, resume, delete, deleteFiles, move, category, tags, files
 
         var path: String {
             switch self {
@@ -15,6 +15,7 @@ struct TorrentControlSessionTests {
             case .move:                 return "/api/v2/torrents/setLocation"
             case .category:             return "/api/v2/torrents/setCategory"
             case .tags:                 return "/api/v2/torrents/addTags"
+            case .files:                return "/api/v2/torrents/filePrio"
             }
         }
 
@@ -26,6 +27,7 @@ struct TorrentControlSessionTests {
             case .move:           return "hashes=target&location=%2Fdownloads"
             case .category:       return "hashes=target&category="
             case .tags:           return "hashes=target&tags=new"
+            case .files:          return "hash=target&id=0|2&priority=0"
             }
         }
 
@@ -38,6 +40,7 @@ struct TorrentControlSessionTests {
             case .move:        return .move(to: "/downloads")
             case .category:    return .setCategory("")
             case .tags:        return .changeTags(adding: ["new"], removing: [])
+            case .files:       return .setFilePriority(.skip, indexes: [0, 2])
             }
         }
     }
@@ -73,6 +76,77 @@ struct TorrentControlSessionTests {
                 == ["hashes=one|two", "hashes=one|two", "hashes=one|two&deleteFiles=true"])
     }
 
+    @Test("One action covers several torrents, and names their number when it fails")
+    func severalTorrents() async throws {
+        let started = SessionGate()
+        let answer = SessionGate()
+        let transport = SessionTransport { request in
+            guard request.httpMethod == "POST" else { return (200, "[]", [:]) }
+            started.open()
+            await answer.wait()
+            return (500, "", [:])
+        }
+        let server = makeServer(transport)
+        server.follow(ServerProfile(host: "localhost"), pollsAutomatically: false)
+        let other = Torrent(hash: "other", name: "Other", state: .downloading, progress: 0, size: 100)
+        server.start(.pause, on: [], in: server.serverSession)
+        server.start(.pause, on: [target, other], in: server.serverSession)
+        await started.wait()
+        #expect(server.pendingHashes == ["target", "other"])
+        answer.open()
+        try await finish(server)
+        #expect(transport.requests.filter { $0.httpMethod == "POST" }.map(\.httpBody) == [Data("hashes=target|other".utf8)])
+        #expect(server.actionError?.hasPrefix("Could not pause 2 torrents.") == true)
+
+        // A new action on either torrent clears the message.
+        transport.handler = { _ in (200, "[]", [:]) }
+        try await server.perform(.resume, on: ["other"], in: server.serverSession)
+        #expect(server.actionError == nil)
+    }
+
+    @Test("A torrent stays pending until the last of its overlapping actions ends")
+    func overlappingActions() async throws {
+        let started = SessionGate()
+        let answer = SessionGate()
+        let transport = SessionTransport { request in
+            if request.url?.path == "/api/v2/torrents/stop" {
+                started.open()
+                await answer.wait()
+            }
+            return (200, "[]", [:])
+        }
+        let server = makeServer(transport)
+        server.follow(ServerProfile(host: "localhost"), pollsAutomatically: false)
+        server.start(.pause, on: [target], in: server.serverSession)
+        await started.wait()
+        try await server.perform(.resume, on: ["target", "other"], in: server.serverSession)
+        for _ in 0..<2000 where server.pendingHashes != ["target"] { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(server.pendingHashes == ["target"])
+        answer.open()
+        try await finish(server)
+    }
+
+    @Test("A selection action does not start after a filter hides one of its torrents")
+    func hiddenSelection() async throws {
+        let transport = SessionTransport { _ in (200, "[]", [:]) }
+        let server = makeServer(transport)
+        server.follow(ServerProfile(host: "localhost"), pollsAutomatically: false)
+        let done = Torrent(hash: "other", name: "Other", state: .uploading, progress: 1, size: 100)
+        let downloading = Torrent(hash: "target", name: "Target", state: .downloading, progress: 0, size: 100)
+        server.browsing.torrents = [downloading, done]
+        server.browsing.activeFilter = .downloading
+        let session = server.serverSession
+        #expect(!server.startIfShown(.delete(files: true), on: [downloading, done], in: session))
+        let editor = TorrentEditor(activeServer: server, session: session, hashes: ["target", "other"], onlyIfShown: true)
+        await editor.submit(.setCategory("new"))
+        guard case .failure = editor.state else { Issue.record("The edit must not run"); return }
+        #expect(transport.requests.isEmpty)
+
+        #expect(server.startIfShown(.delete(files: true), on: [downloading], in: session))
+        try await finish(server)
+        #expect(transport.requests.first?.url?.path == "/api/v2/torrents/delete")
+    }
+
     @Test("An action whose login is rejected logs in once", arguments: Control.allCases)
     func rejectedLogin(control: Control) async throws {
         let profile = ServerProfile(host: "localhost")
@@ -83,7 +157,7 @@ struct TorrentControlSessionTests {
         }
         let server = makeServer(transport, credentials)
         server.follow(profile, pollsAutomatically: false)
-        server.start(control.action, on: target, in: server.serverSession)
+        server.start(control.action, on: [target], in: server.serverSession)
         try await finish(server)
         #expect(transport.requests.map { $0.url?.path } == [control.path, "/api/v2/auth/login"])
         #expect(server.error != nil)
@@ -102,7 +176,7 @@ struct TorrentControlSessionTests {
         let server = makeServer(transport)
         server.follow(ServerProfile(host: "old.local"), pollsAutomatically: false)
         let oldSession = server.serverSession
-        let action = Task { try await server.perform(.pause, on: target.hash, in: oldSession) }
+        let action = Task { try await server.perform(.pause, on: [target.hash], in: oldSession) }
         await started.wait()
         #expect(server.pendingHashes == [target.hash])
         server.follow(ServerProfile(host: "new.local"), pollsAutomatically: false)
@@ -121,7 +195,7 @@ struct TorrentControlSessionTests {
         let oldSession = server.serverSession
         server.follow(ServerProfile(host: "new.local"), pollsAutomatically: false)
         await #expect(throws: TorrentActionError.serverChanged) {
-            try await server.perform(control.action, on: target.hash, in: oldSession)
+            try await server.perform(control.action, on: [target.hash], in: oldSession)
         }
         #expect(transport.requests.isEmpty)
     }
@@ -170,7 +244,7 @@ struct TorrentControlSessionTests {
             }
             return (200, "{\"dl_info_speed\":12,\"up_info_speed\":3,\"dl_info_data\":100,\"up_info_data\":20}", [:])
         }
-        server.start(control.action, on: torrent, in: server.serverSession)
+        server.start(control.action, on: [torrent], in: server.serverSession)
         try await finish(server)
         #expect(mutations == expectedMutations)
         #expect(logins == expectedLogins)
@@ -196,7 +270,7 @@ struct TorrentControlSessionTests {
         }
         let server = makeServer(transport)
         server.follow(ServerProfile(host: "first.local"), pollsAutomatically: false)
-        server.start(.pause, on: target, in: server.serverSession)
+        server.start(.pause, on: [target], in: server.serverSession)
         while transport.requests.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
         #expect(server.pendingHashes == ["target"])
 

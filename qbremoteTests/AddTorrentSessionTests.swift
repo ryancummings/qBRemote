@@ -101,8 +101,38 @@ struct AddTorrentSessionTests {
         ), credentials: MemorySessionCredentials())
         let model = AddTorrentViewModel()
         model.configure(session: session)
-        await model.loadSavePathSuggestions()
-        #expect(model.savePathSuggestions == ["/archive", "/Downloads"])
+        await model.loadSuggestions()
+        #expect(model.suggestions.savePaths == ["/archive", "/Downloads"])
+    }
+
+    @Test("The add screen sends the chosen category and tags, including one still being typed")
+    func options() async throws {
+        let profile = ServerProfile(host: "localhost")
+        let transport = SessionTransport { request in
+            switch request.url?.lastPathComponent {
+            case "categories": return (200, "{\"TV\":{\"name\":\"TV\",\"save_path\":\"\"}}", [:])
+            case "tags":       return (200, "[\"hd\",\"old\"]", [:])
+            case "info":       return (200, "[]", [:])
+            default:           return (200, "", [:])
+            }
+        }
+        let model = AddTorrentViewModel()
+        model.configure(session: try QBServerSession(profile: profile, service: QBittorrentAPIService(
+            baseURL: try #require(profile.baseURL), transport: transport
+        ), credentials: MemorySessionCredentials()))
+        await model.loadSuggestions()
+        #expect(model.suggestions.categories == ["TV"])
+        model.magnetURL = "magnet:?xt=urn:btih:123"
+        model.category = " TV "
+        model.toggleTag("hd")
+        model.toggleTag("old")
+        model.toggleTag("old")
+        model.newTag = " mine "
+        model.startsPaused = true
+        #expect(await model.submit())
+        #expect(model.knownTags == ["hd", "old", "mine"])
+        let body = transport.requests.last?.httpBody.flatMap { String(data: $0, encoding: .utf8) }
+        #expect(body == "urls=magnet%3A%3Fxt%3Durn%3Abtih%3A123&category=TV&tags=hd%2Cmine&stopped=true")
     }
 
     @Test("A second rejected addition stops retrying and presents an error")

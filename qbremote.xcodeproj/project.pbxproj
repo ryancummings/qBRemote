@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		8B757FA82F61D86E0047CE66 /* qbremote.icon in Resources */ = {isa = PBXBuildFile; fileRef = 8B757FA72F61D86E0047CE66 /* qbremote.icon */; };
 		CAFED00D0000000000000005 /* SnapshotTesting in Frameworks */ = {isa = PBXBuildFile; productRef = CAFED00D000000000000000E /* SnapshotTesting */; };
+		CAFED00E0000000000000001 /* qbremoteWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CAFED00E0000000000000002 /* qbremoteWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -33,7 +34,28 @@
 			remoteGlobalIDString = 8BF553C02F59FEFC0051C94B;
 			remoteInfo = qbremote;
 		};
+		CAFED00E0000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8BF553B92F59FEFC0051C94B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CAFED00E0000000000000004;
+			remoteInfo = qbremoteWidget;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		CAFED00E0000000000000005 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				CAFED00E0000000000000001 /* qbremoteWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		8B757FA72F61D86E0047CE66 /* qbremote.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = qbremote.icon; sourceTree = "<group>"; };
@@ -41,6 +63,7 @@
 		8BF553D32F59FEFD0051C94B /* qbremoteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = qbremoteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8BF553DD2F59FEFD0051C94B /* qbremoteUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = qbremoteUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		CAFED00D0000000000000002 /* qbremoteSnapshotTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = qbremoteSnapshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		CAFED00E0000000000000002 /* qbremoteWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = qbremoteWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -50,6 +73,13 @@
 				Info.plist,
 			);
 			target = 8BF553C02F59FEFC0051C94B /* qbremote */;
+		};
+		CAFED00E0000000000000006 /* Exceptions for "qbremoteWidget" folder in "qbremoteWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = CAFED00E0000000000000004 /* qbremoteWidget */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -75,6 +105,19 @@
 		CAFED00D0000000000000003 /* qbremoteSnapshotTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = qbremoteSnapshotTests;
+			sourceTree = "<group>";
+		};
+		CAFED00E0000000000000007 /* qbremoteWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				CAFED00E0000000000000006 /* Exceptions for "qbremoteWidget" folder in "qbremoteWidget" target */,
+			);
+			path = qbremoteWidget;
+			sourceTree = "<group>";
+		};
+		CAFED00E0000000000000008 /* qbremoteShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = qbremoteShared;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -109,6 +152,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CAFED00E0000000000000009 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -116,6 +166,8 @@
 			isa = PBXGroup;
 			children = (
 				8BF553C32F59FEFC0051C94B /* qbremote */,
+				CAFED00E0000000000000008 /* qbremoteShared */,
+				CAFED00E0000000000000007 /* qbremoteWidget */,
 				8BF553D62F59FEFD0051C94B /* qbremoteTests */,
 				CAFED00D0000000000000003 /* qbremoteSnapshotTests */,
 				8BF553E02F59FEFD0051C94B /* qbremoteUITests */,
@@ -128,6 +180,7 @@
 			isa = PBXGroup;
 			children = (
 				8BF553C12F59FEFC0051C94B /* qbremote.app */,
+				CAFED00E0000000000000002 /* qbremoteWidget.appex */,
 				8BF553D32F59FEFD0051C94B /* qbremoteTests.xctest */,
 				CAFED00D0000000000000002 /* qbremoteSnapshotTests.xctest */,
 				8BF553DD2F59FEFD0051C94B /* qbremoteUITests.xctest */,
@@ -145,13 +198,16 @@
 				8BF553BD2F59FEFC0051C94B /* Sources */,
 				8BF553BE2F59FEFC0051C94B /* Frameworks */,
 				8BF553BF2F59FEFC0051C94B /* Resources */,
+				CAFED00E0000000000000005 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				CAFED00E0000000000000012 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				8BF553C32F59FEFC0051C94B /* qbremote */,
+				CAFED00E0000000000000008 /* qbremoteShared */,
 			);
 			name = qbremote;
 			packageProductDependencies = (
@@ -230,6 +286,29 @@
 			productReference = 8BF553DD2F59FEFD0051C94B /* qbremoteUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		CAFED00E0000000000000004 /* qbremoteWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CAFED00E0000000000000013 /* Build configuration list for PBXNativeTarget "qbremoteWidget" */;
+			buildPhases = (
+				CAFED00E0000000000000011 /* Sources */,
+				CAFED00E0000000000000009 /* Frameworks */,
+				CAFED00E0000000000000010 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				CAFED00E0000000000000007 /* qbremoteWidget */,
+				CAFED00E0000000000000008 /* qbremoteShared */,
+			);
+			name = qbremoteWidget;
+			packageProductDependencies = (
+			);
+			productName = qbremoteWidget;
+			productReference = CAFED00E0000000000000002 /* qbremoteWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -241,6 +320,9 @@
 				LastUpgradeCheck = 2610;
 				TargetAttributes = {
 					8BF553C02F59FEFC0051C94B = {
+						CreatedOnToolsVersion = 26.1.1;
+					};
+					CAFED00E0000000000000004 = {
 						CreatedOnToolsVersion = 26.1.1;
 					};
 					8BF553D22F59FEFD0051C94B = {
@@ -275,6 +357,7 @@
 			projectRoot = "";
 			targets = (
 				8BF553C02F59FEFC0051C94B /* qbremote */,
+				CAFED00E0000000000000004 /* qbremoteWidget */,
 				8BF553D22F59FEFD0051C94B /* qbremoteTests */,
 				CAFED00D0000000000000006 /* qbremoteSnapshotTests */,
 				8BF553DC2F59FEFD0051C94B /* qbremoteUITests */,
@@ -312,6 +395,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CAFED00E0000000000000010 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -343,6 +433,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CAFED00E0000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -360,6 +457,11 @@
 			isa = PBXTargetDependency;
 			target = 8BF553C02F59FEFC0051C94B /* qbremote */;
 			targetProxy = CAFED00D0000000000000001 /* PBXContainerItemProxy */;
+		};
+		CAFED00E0000000000000012 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CAFED00E0000000000000004 /* qbremoteWidget */;
+			targetProxy = CAFED00E0000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -488,6 +590,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = qbremote/qbremote.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_PREVIEWS = YES;
@@ -515,6 +618,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = qbremote/qbremote.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_PREVIEWS = YES;
@@ -659,6 +763,60 @@
 			};
 			name = Release;
 		};
+		CAFED00E0000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = qbremoteWidget/qbremoteWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 5;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = qbremoteWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = qBRemote;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.OneRadStudio.qbremote.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CAFED00E0000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = qbremoteWidget/qbremoteWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 5;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = qbremoteWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = qBRemote;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.OneRadStudio.qbremote.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -703,6 +861,15 @@
 			buildConfigurations = (
 				8BF553EE2F59FEFD0051C94B /* Debug */,
 				8BF553EF2F59FEFD0051C94B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CAFED00E0000000000000013 /* Build configuration list for PBXNativeTarget "qbremoteWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CAFED00E0000000000000014 /* Debug */,
+				CAFED00E0000000000000015 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

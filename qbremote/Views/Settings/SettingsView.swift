@@ -11,6 +11,8 @@ struct SettingsView: View {
     @AppStorage("isDemoMode") private var isDemoMode: Bool = false
     @AppStorage("isDeveloperUnlocked") private var isDeveloperUnlocked: Bool = false
     @AppStorage("showTipJarPopup") private var showTipJarPopup: Bool = true
+    @AppStorage(DownloadMonitor.enabledKey) private var notifiesFinishedDownloads: Bool = false
+    @State private var isNotificationDenied = false
     @State private var versionTapCount: Int = 0
     @State private var showTipJarSheet = false
 
@@ -22,6 +24,24 @@ struct SettingsView: View {
                         Text(theme.title).tag(theme)
                     }
                 }
+            }
+
+            Section {
+                Toggle("Finished Downloads", isOn: Binding(
+                    get: { notifiesFinishedDownloads },
+                    set: { isOn in
+                        notifiesFinishedDownloads = isOn
+                        Task { isNotificationDenied = !(await DownloadMonitor.shared.setEnabled(isOn)) }
+                    }
+                ))
+                .accessibilityIdentifier("finished_downloads_toggle")
+                if isNotificationDenied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                    Link("Allow Notifications in Settings", destination: url)
+                }
+            } header: {
+                Text("Notifications")
+            } footer: {
+                Text("The app checks the active server in the background. iOS decides when, so a notification can arrive much later than the download, or not at all if you force-quit the app or turn off Background App Refresh.")
             }
 
             Section("Support") {

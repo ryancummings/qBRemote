@@ -7,7 +7,7 @@ cd "$(git rev-parse --show-toplevel)"
 host_lock=$(command -v host-lock || echo "$HOME/.local/bin/host-lock")
 if [[ -x $host_lock ]] && ! "$host_lock" --held apple; then exec "$host_lock" apple -- bash scripts/run-snapshot-tests.sh "$@"; fi
 
-SNAPSHOT_RUNTIME="26.5"
+SNAPSHOT_RUNTIME="27.2"
 
 if ! xcrun simctl list runtimes | grep -q "iOS ${SNAPSHOT_RUNTIME}"; then
   echo "error: iOS ${SNAPSHOT_RUNTIME} simulator runtime not installed — snapshot references are pinned to iOS ${SNAPSHOT_RUNTIME}. Install it via Xcode > Settings > Platforms and re-run." >&2
@@ -21,9 +21,11 @@ device_types=(
   "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
   "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-16GB"
 )
-runtime_id="com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+runtime_id="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 
-available_devices="$(xcrun simctl list devices available)"
+# Only this runtime counts, because an older simulator can have the same name.
+available_devices="$(xcrun simctl list devices available \
+  | awk -v runtime="-- iOS ${SNAPSHOT_RUNTIME} --" '/^-- /{found = ($0 == runtime)} found')"
 for index in "${!devices[@]}"; do
   if ! grep -Fq "${devices[$index]} (" <<<"${available_devices}"; then
     xcrun simctl create "${devices[$index]}" "${device_types[$index]}" "${runtime_id}"

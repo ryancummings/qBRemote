@@ -10,8 +10,10 @@ struct ActiveServerTests {
 
     // MARK: - Refresh
 
-    @Test("A refresh restores authentication and publishes torrents and statistics")
-    func refresh() async throws {
+    @Test("The first refresh works with an expired cookie", arguments: [
+        (200, "Ok.", "SID=fresh"), (204, "", "QBT_SID_8080=fresh")
+    ])
+    func refresh(status: Int, body: String, cookie: String) async throws {
         let profile = ServerProfile(host: "localhost")
         let credentials = MemorySessionCredentials()
         credentials.passwords[profile.id] = "test-password"
@@ -20,9 +22,9 @@ struct ActiveServerTests {
         let transport = SessionTransport { request in
             if request.url?.path == "/api/v2/auth/login" {
                 logins += 1
-                return (200, "Ok.", ["Set-Cookie": "SID=fresh; Path=/"])
+                return (status, body, ["Set-Cookie": "\(cookie); Path=/"])
             }
-            guard request.value(forHTTPHeaderField: "Cookie") == "SID=fresh" else { return (403, "", [:]) }
+            guard request.value(forHTTPHeaderField: "Cookie") == cookie else { return (403, "", [:]) }
             return reply(to: request)
         }
         let server = makeServer(transport, credentials)
@@ -184,7 +186,7 @@ struct ActiveServerTests {
         let server = makeServer(transport, credentials)
         server.follow(profile)
         try await eventually { server.lastUpdated != nil }
-        let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+        let editor = TorrentEditor(activeServer: server, session: server.serverSession, hashes: ["hash"])
         await editor.submit(.move(to: "/protected"))
         guard case .failure = editor.state else { Issue.record("The move should fail"); return }
         #expect(server.serverSession?.isLoginRejected == false)
@@ -313,7 +315,7 @@ struct ActiveServerTests {
         let server = makeServer(transport, credentials)
         server.follow(profile)
         try await eventually { server.lastUpdated != nil }
-        let action = Task { try? await server.perform(.move(to: "/new"), on: "hash", in: server.serverSession) }
+        let action = Task { try? await server.perform(.move(to: "/new"), on: ["hash"], in: server.serverSession) }
         await actionStarted.wait()
         isExpired = true
         await loginStarted.wait()
@@ -386,7 +388,7 @@ struct ActiveServerTests {
             logins += 1
             return (200, "Fails.", [:])
         }
-        let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+        let editor = TorrentEditor(activeServer: server, session: server.serverSession, hashes: ["hash"])
         await editor.submit(.move(to: "/new"))
         #expect(logins == 1)
         // The next poll shows the error without a request.

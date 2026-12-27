@@ -18,21 +18,40 @@ extension SnapshotSuite {
     @Suite
     struct TorrentDetailSnapshotTests {
 
-        private func detailView(for torrent: Torrent) -> some View {
-            NavigationStack {
-                TorrentDetailView(torrent: torrent, session: nil, activeServer: ActiveServer())
+        private func detailView(for torrent: Torrent) async -> some View {
+            let server = await SnapshotFixtures.activeServer()
+            let files = TorrentFiles(session: server.serverSession, torrentHash: torrent.hash)
+            await files.reload()
+            return NavigationStack {
+                TorrentDetailView(
+                    torrent: torrent, session: server.serverSession, activeServer: server, files: files
+                )
             }
         }
 
         @Test("Torrent detail — downloading")
-        func torrentDetailDownloading() {
-            assertScreenSnapshot(detailView(for: SnapshotFixtures.downloadingTorrent))
+        func torrentDetailDownloading() async {
+            assertScreenSnapshot(await detailView(for: SnapshotFixtures.downloadingTorrent))
         }
 
         @Test("Torrent detail — paused")
-        func torrentDetailPaused() {
+        func torrentDetailPaused() async {
             assertScreenSnapshot(
-                detailView(for: SnapshotFixtures.pausedTorrent),
+                await detailView(for: SnapshotFixtures.pausedTorrent),
+                devices: [SnapshotEnvironment.primaryDevice]
+            )
+        }
+
+        @Test("Torrent files")
+        func torrentFiles() async throws {
+            let server = await SnapshotFixtures.activeServer()
+            let film = try #require(server.torrents.first { $0.category == "Movies" })
+            let session = try #require(server.serverSession)
+            try await session.run(.setFilePriority(hash: film.hash, indexes: [1], priority: .skip))
+            let files = TorrentFiles(session: session, torrentHash: film.hash)
+            await files.reload()
+            assertScreenSnapshot(
+                NavigationStack { TorrentFilesView(model: files, activeServer: ActiveServer()) { _, _ in } },
                 devices: [SnapshotEnvironment.primaryDevice]
             )
         }

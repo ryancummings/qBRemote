@@ -3,6 +3,24 @@ import Foundation
 /// Values already in use on a server, offered while the user types.
 enum TorrentSuggestions {
 
+    /// The suggestions for a new torrent.
+    struct NewTorrent {
+        var savePaths: [String] = []
+        var categories: [String] = []
+        var tags: [String] = []
+    }
+
+    static func newTorrent(from session: QBServerSession) async -> NewTorrent {
+        let defaultPath = await session.runUnlessRejected(.defaultSavePath) ?? ""
+        let categories = await session.runUnlessRejected(.torrentCategories) ?? [:]
+        let torrents = await session.runUnlessRejected(.torrents()) ?? []
+        return NewTorrent(
+            savePaths: unique([defaultPath] + categories.values.map(\.savePath) + torrents.map(\.savePath)),
+            categories: unique(Array(categories.keys) + torrents.map(\.category)),
+            tags: await tags(from: session)
+        )
+    }
+
     static func savePaths(from session: QBServerSession) async -> [String] {
         let defaultPath = await session.runUnlessRejected(.defaultSavePath) ?? ""
         let categories = await session.runUnlessRejected(.torrentCategories) ?? [:]

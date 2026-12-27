@@ -4,7 +4,7 @@ This file defines implementation boundaries and test rules for coding agents.
 
 ## Project
 
-Simple qBittorrent Remote is a SwiftUI client for qBittorrent Web API v2. The app has one iOS and iPadOS target. It has no backend and no third-party runtime dependencies.
+Simple qBittorrent Remote is a SwiftUI client for qBittorrent Web API v2. The app has one iOS and iPadOS target and a widget extension. It has no backend and no third-party runtime dependencies.
 
 The project uses Swift 6 concurrency checks. The build sets `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and `SWIFT_APPROACHABLE_CONCURRENCY = YES`. By default, types run on the main actor.
 
@@ -19,6 +19,9 @@ Start with these files:
 - `qbremote/ViewModels/TorrentAction.swift` lists every change to a torrent and its API operations. `ActiveServer.perform` runs them, and `TorrentEditor.swift` runs the edit sheets.
 - `qbremote/ViewModels/ServerProfileDraft.swift` edits profile values, tests connections, and saves profiles and credentials together.
 - `qbremote/ViewModels/ServerPreferencesDraft.swift` holds edits to qBittorrent's own settings and works out what changed.
+- `qbremote/ViewModels/TorrentFiles.swift` holds the files of the torrent on the detail screen.
+- `qbremote/Services/DownloadMonitor.swift` compares a background refresh with the last known list, and notifies about finished downloads. `BackgroundRefresh.swift` schedules it.
+- `qbremoteWidget` shows the last `WidgetSummary`, which `WidgetPublisher` writes to the app group. The widget sends no requests and has no credentials. `qbremoteShared` holds the code that both targets compile.
 - `qbremote/ViewModels/TorrentBrowsing.swift` applies search, filters, and sorting to the local torrent list.
 
 The network data flow is:
