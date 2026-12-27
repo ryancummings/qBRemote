@@ -15,9 +15,12 @@ SNAPSHOT_DEVICES = {
 }.freeze
 
 def ensure_snapshot_devices
-  available = sh("xcrun", "simctl", "list", "devices", "available", log: false)
+  require "json"
+  # Only this runtime counts, because an older simulator can have the same name.
+  devices = JSON.parse(sh("xcrun", "simctl", "list", "-j", "devices", "available", log: false))["devices"]
+  available = devices.fetch(SNAPSHOT_RUNTIME_ID, []).map { |device| device["name"] }
   SNAPSHOT_DEVICES.each do |name, device_type|
-    next if available.include?("#{name} (")
+    next if available.include?(name)
 
     sh("xcrun", "simctl", "create", name, device_type, SNAPSHOT_RUNTIME_ID)
   end

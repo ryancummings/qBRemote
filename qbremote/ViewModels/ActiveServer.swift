@@ -26,7 +26,10 @@ final class ActiveServer {
     private(set) var url = ""
     private(set) var profileID: UUID?
     private(set) var serverSession: QBServerSession?
-    private(set) var pendingHashes: Set<String> = []
+    /// The torrents with an action underway, from its start until the refresh after it ends.
+    var pendingHashes: Set<String> { Set(pendingActions.keys) }
+    /// How many actions are underway for each torrent, because they can overlap.
+    private var pendingActions: [String: Int] = [:]
     /// The last failed torrent action. A successful refresh does not clear it.
     private(set) var actionError: String?
     private var actionErrorHashes: Set<String> = []
@@ -39,6 +42,8 @@ final class ActiveServer {
     // MARK: - Lifecycle State
 
     private let sessionFactory: QBServerSessionFactory
+    /// Learns what this server showed or refused, for background refreshes. Tests can leave it out.
+    private let downloadMonitor: DownloadMonitor?
     private var followedRevision: Date?
     private var pollingInterval = 5.0
     private var pollingTask: Task<Void, Never>?
@@ -58,8 +63,9 @@ final class ActiveServer {
     /// rejected login, because each poll would send the password again.
     private var isRefreshForbidden = false
 
-    init(sessionFactory: QBServerSessionFactory = QBServerSessionFactory()) {
+    init(sessionFactory: QBServerSessionFactory = QBServerSessionFactory(), downloadMonitor: DownloadMonitor? = nil) {
         self.sessionFactory = sessionFactory
+        self.downloadMonitor = downloadMonitor
     }
 
     isolated deinit {
@@ -102,7 +108,7 @@ final class ActiveServer {
         lastUpdated = nil
         error = nil
         actionError = nil
-        pendingHashes = []
+        pendingActions = [:]
         isLoading = false
 
         guard let profile else { return }
@@ -169,6 +175,7 @@ final class ActiveServer {
         if session.isLoginRejected || isRefreshForbidden, !mayRetryLogin {
             // The rejection can come from another workflow, such as an edit sheet.
             if error == nil, case .error(let message) = session.connectionStatus { error = message }
+            reportToMonitor(session)
             return
         }
         let grant = retryGrantedAtLogin
@@ -198,12 +205,14 @@ final class ActiveServer {
             error = nil
             lastUpdated = .now
             isRefreshForbidden = false
+            reportToMonitor(session)
             return true
         } catch is CancellationError {
             return false
         } catch {
             guard serverSession === session else { return false }
             self.error = error.localizedDescription
+            reportToMonitor(session)
             switch error as? QBError {
             case .unauthorized, .forbidden:
                 isRefreshForbidden = true
@@ -211,6 +220,18 @@ final class ActiveServer {
             default:
                 return false
             }
+        }
+    }
+
+    /// Tells the monitor what the user has seen, or that the server refused the login. A background
+    /// refresh then does not repeat a refused password.
+    private func reportToMonitor(_ session: QBServerSession) {
+        guard let downloadMonitor, !DemoServer.isInUse, let profileID, let followedRevision else { return }
+        let source = DownloadMonitor.Source(profileID: profileID, revision: followedRevision)
+        if session.isLoginRejected {
+            downloadMonitor.noteRejectedLogin(at: source)
+        } else if error == nil {
+            downloadMonitor.noteRefresh(of: torrents, from: source)
         }
     }
 
@@ -237,13 +258,22 @@ final class ActiveServer {
         }
     }
 
+    /// Starts an action on selected torrents, unless the filters now hide one of them. A poll can
+    /// change the list while the user confirms the action.
+    /// - Returns: Whether the action started.
+    func startIfShown(_ action: TorrentAction, on torrents: [Torrent], in session: QBServerSession?) -> Bool {
+        guard session === serverSession, browsing.showsAll(torrents.map(\.hash)) else { return false }
+        start(action, on: torrents, in: session)
+        return true
+    }
+
     /// Runs an action and returns when the server has answered. The list then refreshes,
     /// and the torrents stay pending until that refresh ends.
     func perform(_ action: TorrentAction, on hashes: [String], in session: QBServerSession?) async throws {
         guard let session else { throw TorrentActionError.noServer }
         guard session === serverSession else { throw TorrentActionError.serverChanged }
         if !actionErrorHashes.isDisjoint(with: hashes) { dismissActionError() }
-        pendingHashes.formUnion(hashes)
+        for hash in Set(hashes) { pendingActions[hash, default: 0] += 1 }
         // After a failure too, because the server may have applied part of the action.
         defer { refreshPending(hashes, in: session) }
         for operation in action.operations(for: hashes) {
@@ -256,7 +286,11 @@ final class ActiveServer {
             guard serverSession === session else { return }
             await refreshAutomatically()
             // `follow` clears the pending torrents of the previous server.
-            if serverSession === session { pendingHashes.subtract(hashes) }
+            guard serverSession === session else { return }
+            for hash in Set(hashes) {
+                let remaining = (pendingActions[hash] ?? 0) - 1
+                pendingActions[hash] = remaining > 0 ? remaining : nil
+            }
         }
     }
 

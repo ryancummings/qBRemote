@@ -26,10 +26,13 @@ enum BackgroundRefresh {
         // Each run needs a new request.
         await schedule()
         guard await isNeeded() else { return }
-        let descriptor = FetchDescriptor<ServerProfile>(sortBy: [SortDescriptor(\.createdAt)])
-        guard let profiles = try? container.mainContext.fetch(descriptor),
-              let profile = ActiveServer.profile(in: profiles) else { return }
-        guard let torrents = await DownloadMonitor.shared.refreshInBackground(profile) else { return }
+        // The user can open the app and change the server during the request, so the monitor asks again.
+        let activeProfile = { () -> ServerProfile? in
+            let descriptor = FetchDescriptor<ServerProfile>(sortBy: [SortDescriptor(\.createdAt)])
+            return (try? container.mainContext.fetch(descriptor)).flatMap(ActiveServer.profile)
+        }
+        guard let torrents = await DownloadMonitor.shared.refreshInBackground(activeProfile),
+              let profile = activeProfile() else { return }
         WidgetPublisher.publish(torrents, serverName: profile.displayName)
     }
 

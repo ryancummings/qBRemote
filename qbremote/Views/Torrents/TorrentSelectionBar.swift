@@ -3,12 +3,20 @@ import SwiftUI
 /// The actions for the selected torrents.
 struct TorrentSelectionBar: View {
     let torrents: [Torrent]
+    let notice: String?
     let perform: (TorrentAction) -> Void
     let setCategory: () -> Void
     let delete: () -> Void
 
     var body: some View {
         VStack(spacing: 8) {
+            if let notice {
+                Text(notice)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+            }
             Text(torrents.isEmpty ? "Select Torrents" : "\(torrents.count) Selected")
                 .font(.footnote.weight(.semibold))
                 .monospacedDigit()

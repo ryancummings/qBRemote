@@ -10,6 +10,8 @@ struct TorrentListView: View {
     @State private var opened: OpenedTorrent?
     @State private var isSelecting = false
     @State private var selectedHashes: Set<String> = []
+    /// Why a deletion did not start.
+    @State private var selectionNotice: String?
     @State private var deletion: TorrentGroup?
     @State private var categoryChange: TorrentGroup?
     @State private var showAddTorrent = false
@@ -38,12 +40,13 @@ struct TorrentListView: View {
             if isSelecting {
                 TorrentSelectionBar(
                     torrents: selectedTorrents,
+                    notice: selectionNotice,
                     perform: { action in
                         activeServer.start(action, on: selectedTorrents, in: activeServer.serverSession)
                         endSelection()
                     },
-                    setCategory: { categoryChange = group(selectedTorrents) },
-                    delete: { deletion = group(selectedTorrents) }
+                    setCategory: { categoryChange = group(selectedTorrents, isSelection: true) },
+                    delete: { deletion = group(selectedTorrents, isSelection: true) }
                 )
             } else if UIDevice.current.userInterfaceIdiom != .pad, let stats = activeServer.stats {
                 HStack(spacing: 16) {
@@ -119,6 +122,7 @@ struct TorrentListView: View {
             categoryChange = nil
             endSelection()
         }
+        .onChange(of: selectedHashes) { _, _ in selectionNotice = nil }
         .alert(
             deletion?.deletionTitle ?? "",
             isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
@@ -133,7 +137,7 @@ struct TorrentListView: View {
             Text("Deleted files cannot be restored.")
         }
         .sheet(item: $categoryChange) { group in
-            SetCategoryView(torrents: group.torrents, session: group.session, activeServer: activeServer) {
+            SetCategoryView(torrents: group.torrents, session: group.session, activeServer: activeServer, isSelection: group.isSelection) {
                 endSelection()
             }
         }
@@ -364,14 +368,21 @@ struct TorrentListView: View {
     private func endSelection() {
         isSelecting = false
         selectedHashes = []
+        selectionNotice = nil
     }
 
-    private func group(_ torrents: [Torrent]) -> TorrentGroup {
-        TorrentGroup(torrents: torrents, session: activeServer.serverSession)
+    private func group(_ torrents: [Torrent], isSelection: Bool = false) -> TorrentGroup {
+        TorrentGroup(torrents: torrents, session: activeServer.serverSession, isSelection: isSelection)
     }
 
     private func delete(_ group: TorrentGroup, files: Bool) {
-        activeServer.start(.delete(files: files), on: group.torrents, in: group.session)
+        let action = TorrentAction.delete(files: files)
+        if !group.isSelection {
+            activeServer.start(action, on: group.torrents, in: group.session)
+        } else if !activeServer.startIfShown(action, on: group.torrents, in: group.session) {
+            selectionNotice = "Nothing deleted, because the list changed. Check your selection."
+            return
+        }
         endSelection()
     }
 }
@@ -389,6 +400,8 @@ private struct TorrentGroup: Identifiable {
     let id = UUID()
     let torrents: [Torrent]
     let session: QBServerSession?
+    /// The user selected the torrents in the list, instead of opening one torrent's menu.
+    let isSelection: Bool
 
     var deletionTitle: String {
         if torrents.count == 1, let torrent = torrents.first { return "Delete \"\(torrent.name)\"?" }

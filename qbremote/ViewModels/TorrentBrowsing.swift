@@ -85,6 +85,11 @@ final class TorrentBrowsing {
         }
     }
 
+    /// Whether the search and the filters show every one of these torrents.
+    func showsAll(_ hashes: [String]) -> Bool {
+        Set(hashes).isSubset(of: filteredTorrents.map(\.hash))
+    }
+
     // MARK: - Available Options
 
     var availableCategories: [String] {

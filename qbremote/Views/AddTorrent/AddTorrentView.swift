@@ -105,7 +105,7 @@ struct AddTorrentView: View {
             } header: {
                 Text("Options")
             } footer: {
-                Text("Start paused to choose the files before the download begins.")
+                Text("Start paused to choose the files of a .torrent file before the download begins. A magnet link shows its files only after it starts.")
             }
 
             // MARK: Save Path

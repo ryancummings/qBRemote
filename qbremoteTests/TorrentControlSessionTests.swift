@@ -104,6 +104,49 @@ struct TorrentControlSessionTests {
         #expect(server.actionError == nil)
     }
 
+    @Test("A torrent stays pending until the last of its overlapping actions ends")
+    func overlappingActions() async throws {
+        let started = SessionGate()
+        let answer = SessionGate()
+        let transport = SessionTransport { request in
+            if request.url?.path == "/api/v2/torrents/stop" {
+                started.open()
+                await answer.wait()
+            }
+            return (200, "[]", [:])
+        }
+        let server = makeServer(transport)
+        server.follow(ServerProfile(host: "localhost"), pollsAutomatically: false)
+        server.start(.pause, on: [target], in: server.serverSession)
+        await started.wait()
+        try await server.perform(.resume, on: ["target", "other"], in: server.serverSession)
+        for _ in 0..<2000 where server.pendingHashes != ["target"] { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(server.pendingHashes == ["target"])
+        answer.open()
+        try await finish(server)
+    }
+
+    @Test("A selection action does not start after a filter hides one of its torrents")
+    func hiddenSelection() async throws {
+        let transport = SessionTransport { _ in (200, "[]", [:]) }
+        let server = makeServer(transport)
+        server.follow(ServerProfile(host: "localhost"), pollsAutomatically: false)
+        let done = Torrent(hash: "other", name: "Other", state: .uploading, progress: 1, size: 100)
+        let downloading = Torrent(hash: "target", name: "Target", state: .downloading, progress: 0, size: 100)
+        server.browsing.torrents = [downloading, done]
+        server.browsing.activeFilter = .downloading
+        let session = server.serverSession
+        #expect(!server.startIfShown(.delete(files: true), on: [downloading, done], in: session))
+        let editor = TorrentEditor(activeServer: server, session: session, hashes: ["target", "other"], onlyIfShown: true)
+        await editor.submit(.setCategory("new"))
+        guard case .failure = editor.state else { Issue.record("The edit must not run"); return }
+        #expect(transport.requests.isEmpty)
+
+        #expect(server.startIfShown(.delete(files: true), on: [downloading], in: session))
+        try await finish(server)
+        #expect(transport.requests.first?.url?.path == "/api/v2/torrents/delete")
+    }
+
     @Test("An action whose login is rejected logs in once", arguments: Control.allCases)
     func rejectedLogin(control: Control) async throws {
         let profile = ServerProfile(host: "localhost")

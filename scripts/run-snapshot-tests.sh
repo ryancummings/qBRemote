@@ -23,7 +23,9 @@ device_types=(
 )
 runtime_id="com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 
-available_devices="$(xcrun simctl list devices available)"
+# Only this runtime counts, because an older simulator can have the same name.
+available_devices="$(xcrun simctl list devices available \
+  | awk -v runtime="-- iOS ${SNAPSHOT_RUNTIME} --" '/^-- /{found = ($0 == runtime)} found')"
 for index in "${!devices[@]}"; do
   if ! grep -Fq "${devices[$index]} (" <<<"${available_devices}"; then
     xcrun simctl create "${devices[$index]}" "${device_types[$index]}" "${runtime_id}"

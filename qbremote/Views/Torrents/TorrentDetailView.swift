@@ -141,25 +141,23 @@ struct TorrentDetailView: View {
                 }
                 if list.count > 1 {
                     NavigationLink {
-                        TorrentFilesView(model: files, setPriority: setPriority)
+                        TorrentFilesView(model: files, activeServer: activeServer, setPriority: setPriority)
                     } label: {
                         Text("All \(list.count) Files")
                     }
                     .accessibilityIdentifier("all_files_link")
                 }
             } else if files.files != nil {
-                Text("The server does not know the files yet. It is still fetching the torrent's metadata.")
+                Text(torrent.state.isPaused
+                     ? "The server does not know the files yet. Resume the torrent to fetch its metadata."
+                     : "The server does not know the files yet. It is still fetching the torrent's metadata.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else if files.error == nil, session != nil {
                 ProgressView()
                     .frame(maxWidth: .infinity)
             }
-            if let error = files.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            if let error = files.error { FilesErrorLabel(message: error) }
         }
     }
 

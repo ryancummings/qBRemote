@@ -3,12 +3,19 @@ import SwiftUI
 /// All files of a torrent, with a priority menu for each one.
 struct TorrentFilesView: View {
     let model: TorrentFiles
+    let activeServer: ActiveServer
     let setPriority: (FilePriority, [Int]) -> Void
 
     var body: some View {
         let files = model.files ?? []
-        List(files) { file in
-            TorrentFileRow(file: file) { setPriority($0, [file.index]) }
+        List {
+            if let actionError = activeServer.actionError {
+                ActionErrorRow(message: actionError) { activeServer.dismissActionError() }
+            }
+            if let error = model.error { FilesErrorLabel(message: error) }
+            ForEach(files) { file in
+                TorrentFileRow(file: file) { setPriority($0, [file.index]) }
+            }
         }
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
@@ -24,6 +31,17 @@ struct TorrentFilesView: View {
                 .accessibilityIdentifier("set_all_files_menu")
             }
         }
+    }
+}
+
+/// Why the last reload of the files failed.
+struct FilesErrorLabel: View {
+    let message: String
+
+    var body: some View {
+        Label(message, systemImage: "exclamationmark.triangle.fill")
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 }
 

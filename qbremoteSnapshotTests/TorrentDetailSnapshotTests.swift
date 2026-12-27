@@ -51,7 +51,7 @@ extension SnapshotSuite {
             let files = TorrentFiles(session: session, torrentHash: film.hash)
             await files.reload()
             assertScreenSnapshot(
-                NavigationStack { TorrentFilesView(model: files) { _, _ in } },
+                NavigationStack { TorrentFilesView(model: files, activeServer: ActiveServer()) { _, _ in } },
                 devices: [SnapshotEnvironment.primaryDevice]
             )
         }

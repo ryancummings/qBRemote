@@ -13,14 +13,20 @@ struct SetCategoryView: View {
     @State private var category: String
     @State private var editor: TorrentEditor
 
-    init(torrents: [Torrent], session: QBServerSession?, activeServer: ActiveServer, onSuccess: @escaping () -> Void) {
+    /// - Parameter isSelection: The torrents come from a selection, so the filters must still show them.
+    init(
+        torrents: [Torrent], session: QBServerSession?, activeServer: ActiveServer, isSelection: Bool = false,
+        onSuccess: @escaping () -> Void
+    ) {
         let categories = Set(torrents.map(\.category))
         let original = categories.count == 1 ? categories.first ?? "" : ""
         self.original = original
         self.isMixed = categories.count > 1
         self.onSuccess = onSuccess
         self._category = State(initialValue: original)
-        self._editor = State(initialValue: TorrentEditor(activeServer: activeServer, session: session, hashes: torrents.map(\.hash)))
+        self._editor = State(initialValue: TorrentEditor(
+            activeServer: activeServer, session: session, hashes: torrents.map(\.hash), onlyIfShown: isSelection
+        ))
     }
 
     var body: some View {
