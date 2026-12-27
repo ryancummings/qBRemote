@@ -65,6 +65,24 @@ struct TorrentFilesTests {
         #expect(transport.requests.filter { $0.url?.path == "/api/v2/auth/login" }.count == 1)
     }
 
+    @Test("The files load again after the session recovers from a rejected login")
+    func recoveredLogin() async throws {
+        let transport = SessionTransport { request in
+            request.url?.path == "/api/v2/auth/login" ? (200, "Fails.", [:]) : (403, "", [:])
+        }
+        let session = try session(transport, password: "secret")
+        let model = TorrentFiles(session: session, torrentHash: "abc")
+        await model.reload()
+        #expect(session.isLoginRejected)
+        #expect(model.error != nil)
+
+        transport.handler = { request in (200, request.url?.path == "/api/v2/torrents/files" ? answer : "[]", [:]) }
+        _ = try await session.run(.torrents())
+        await model.reload()
+        #expect(model.files?.count == 3)
+        #expect(model.error == nil)
+    }
+
     @Test("A reload during another one runs again, so that the newest priorities win")
     func overlappingReloads() async throws {
         let gate = SessionGate()

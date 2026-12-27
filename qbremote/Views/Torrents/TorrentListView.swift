@@ -84,6 +84,7 @@ struct TorrentListView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 if isSelecting {
                     Button(isAllSelected ? "Select None" : "Select All") { toggleAll() }
+                        .disabled(activeServer.browsing.filteredTorrents.isEmpty)
                         .accessibilityIdentifier("select_all_button")
                 }
                 Menu {
@@ -358,7 +359,7 @@ struct TorrentListView: View {
     }
 
     private var isAllSelected: Bool {
-        selectedTorrents.count == activeServer.browsing.filteredTorrents.count
+        !selectedTorrents.isEmpty && selectedTorrents.count == activeServer.browsing.filteredTorrents.count
     }
 
     private func toggleAll() {

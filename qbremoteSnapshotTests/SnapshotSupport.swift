@@ -123,6 +123,7 @@ enum SnapshotEnvironment {
         defaults.set(isDemoMode, forKey: "isDemoMode")
         defaults.set(false, forKey: "isDeveloperUnlocked")
         defaults.set(false, forKey: "showTipJarPopup")
+        defaults.set(false, forKey: DownloadMonitor.enabledKey)
         defaults.set(1, forKey: "appLaunchCount")
         defaults.set(AppTheme.system.rawValue, forKey: "themePreference")
     }
