@@ -68,6 +68,11 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             activeServer.scenePhaseChanged(to: phase)
+            if phase == .background { BackgroundRefresh.schedule() }
+        }
+        .onChange(of: activeServer.lastUpdated) { _, lastUpdated in
+            guard lastUpdated != nil, !isDemoMode, let activeProfile, activeProfile.id == activeServer.profileID else { return }
+            DownloadMonitor.shared.noteRefresh(of: activeServer.torrents, from: activeProfile)
         }
         .onAppear {
             activeServer.follow(activeProfile)

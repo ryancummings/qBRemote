@@ -43,5 +43,8 @@ struct QBRemoteApp: App {
                 .preferredColorScheme(themePreference.colorScheme)
         }
         .modelContainer(container)
+        .backgroundTask(.appRefresh(DownloadMonitor.taskIdentifier)) { [container] in
+            await BackgroundRefresh.run(in: container)
+        }
     }
 }

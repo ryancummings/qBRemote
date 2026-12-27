@@ -19,6 +19,8 @@ Start with these files:
 - `qbremote/ViewModels/TorrentAction.swift` lists every change to a torrent and its API operations. `ActiveServer.perform` runs them, and `TorrentEditor.swift` runs the edit sheets.
 - `qbremote/ViewModels/ServerProfileDraft.swift` edits profile values, tests connections, and saves profiles and credentials together.
 - `qbremote/ViewModels/ServerPreferencesDraft.swift` holds edits to qBittorrent's own settings and works out what changed.
+- `qbremote/ViewModels/TorrentFiles.swift` holds the files of the torrent on the detail screen.
+- `qbremote/Services/DownloadMonitor.swift` compares a background refresh with the last known list, and notifies about finished downloads. `BackgroundRefresh.swift` schedules it.
 - `qbremote/ViewModels/TorrentBrowsing.swift` applies search, filters, and sorting to the local torrent list.
 
 The network data flow is:
