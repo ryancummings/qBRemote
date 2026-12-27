@@ -7,7 +7,7 @@ enum SubmissionState: Equatable {
     case failure(String)
 }
 
-/// Runs one edit sheet for a torrent: its suggestions and its submission state.
+/// Runs one edit sheet for one or more torrents: its suggestions and its submission state.
 /// The sheet keeps only the user's input.
 @Observable
 final class TorrentEditor {
@@ -16,12 +16,12 @@ final class TorrentEditor {
 
     private let activeServer: ActiveServer
     private let session: QBServerSession?
-    private let torrentHash: String
+    private let hashes: [String]
 
-    init(activeServer: ActiveServer, session: QBServerSession?, torrentHash: String) {
+    init(activeServer: ActiveServer, session: QBServerSession?, hashes: [String]) {
         self.activeServer = activeServer
         self.session = session
-        self.torrentHash = torrentHash
+        self.hashes = hashes
     }
 
     func loadSuggestions(_ load: (QBServerSession) async -> [String]) async {
@@ -32,7 +32,7 @@ final class TorrentEditor {
     func submit(_ action: TorrentAction) async {
         state = .submitting
         do {
-            try await activeServer.perform(action, on: torrentHash, in: session)
+            try await activeServer.perform(action, on: hashes, in: session)
             state = .success
         } catch {
             state = .failure(error.localizedDescription)

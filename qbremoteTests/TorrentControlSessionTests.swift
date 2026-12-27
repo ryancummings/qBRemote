@@ -76,6 +76,28 @@ struct TorrentControlSessionTests {
                 == ["hashes=one|two", "hashes=one|two", "hashes=one|two&deleteFiles=true"])
     }
 
+    @Test("One action covers several torrents, and names their number when it fails")
+    func severalTorrents() async throws {
+        let transport = SessionTransport { request in
+            request.httpMethod == "POST" ? (500, "", [:]) : (200, "[]", [:])
+        }
+        let server = makeServer(transport)
+        server.follow(ServerProfile(host: "localhost"), pollsAutomatically: false)
+        let other = Torrent(hash: "other", name: "Other", state: .downloading, progress: 0, size: 100)
+        server.start(.pause, on: [], in: server.serverSession)
+        server.start(.pause, on: [target, other], in: server.serverSession)
+        while server.pendingHashes.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(server.pendingHashes == ["target", "other"])
+        try await finish(server)
+        #expect(transport.requests.filter { $0.httpMethod == "POST" }.map(\.httpBody) == [Data("hashes=target|other".utf8)])
+        #expect(server.actionError?.hasPrefix("Could not pause 2 torrents.") == true)
+
+        // A new action on either torrent clears the message.
+        transport.handler = { _ in (200, "[]", [:]) }
+        try await server.perform(.resume, on: ["other"], in: server.serverSession)
+        #expect(server.actionError == nil)
+    }
+
     @Test("An action whose login is rejected logs in once", arguments: Control.allCases)
     func rejectedLogin(control: Control) async throws {
         let profile = ServerProfile(host: "localhost")
@@ -86,7 +108,7 @@ struct TorrentControlSessionTests {
         }
         let server = makeServer(transport, credentials)
         server.follow(profile, pollsAutomatically: false)
-        server.start(control.action, on: target, in: server.serverSession)
+        server.start(control.action, on: [target], in: server.serverSession)
         try await finish(server)
         #expect(transport.requests.map { $0.url?.path } == [control.path, "/api/v2/auth/login"])
         #expect(server.error != nil)
@@ -105,7 +127,7 @@ struct TorrentControlSessionTests {
         let server = makeServer(transport)
         server.follow(ServerProfile(host: "old.local"), pollsAutomatically: false)
         let oldSession = server.serverSession
-        let action = Task { try await server.perform(.pause, on: target.hash, in: oldSession) }
+        let action = Task { try await server.perform(.pause, on: [target.hash], in: oldSession) }
         await started.wait()
         #expect(server.pendingHashes == [target.hash])
         server.follow(ServerProfile(host: "new.local"), pollsAutomatically: false)
@@ -124,7 +146,7 @@ struct TorrentControlSessionTests {
         let oldSession = server.serverSession
         server.follow(ServerProfile(host: "new.local"), pollsAutomatically: false)
         await #expect(throws: TorrentActionError.serverChanged) {
-            try await server.perform(control.action, on: target.hash, in: oldSession)
+            try await server.perform(control.action, on: [target.hash], in: oldSession)
         }
         #expect(transport.requests.isEmpty)
     }
@@ -173,7 +195,7 @@ struct TorrentControlSessionTests {
             }
             return (200, "{\"dl_info_speed\":12,\"up_info_speed\":3,\"dl_info_data\":100,\"up_info_data\":20}", [:])
         }
-        server.start(control.action, on: torrent, in: server.serverSession)
+        server.start(control.action, on: [torrent], in: server.serverSession)
         try await finish(server)
         #expect(mutations == expectedMutations)
         #expect(logins == expectedLogins)
@@ -199,7 +221,7 @@ struct TorrentControlSessionTests {
         }
         let server = makeServer(transport)
         server.follow(ServerProfile(host: "first.local"), pollsAutomatically: false)
-        server.start(.pause, on: target, in: server.serverSession)
+        server.start(.pause, on: [target], in: server.serverSession)
         while transport.requests.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
         #expect(server.pendingHashes == ["target"])
 

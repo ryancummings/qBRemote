@@ -184,7 +184,7 @@ struct ActiveServerTests {
         let server = makeServer(transport, credentials)
         server.follow(profile)
         try await eventually { server.lastUpdated != nil }
-        let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+        let editor = TorrentEditor(activeServer: server, session: server.serverSession, hashes: ["hash"])
         await editor.submit(.move(to: "/protected"))
         guard case .failure = editor.state else { Issue.record("The move should fail"); return }
         #expect(server.serverSession?.isLoginRejected == false)
@@ -386,7 +386,7 @@ struct ActiveServerTests {
             logins += 1
             return (200, "Fails.", [:])
         }
-        let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+        let editor = TorrentEditor(activeServer: server, session: server.serverSession, hashes: ["hash"])
         await editor.submit(.move(to: "/new"))
         #expect(logins == 1)
         // The next poll shows the error without a request.

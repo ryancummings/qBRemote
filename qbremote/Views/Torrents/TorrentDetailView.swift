@@ -75,11 +75,11 @@ struct TorrentDetailView: View {
         }
         .alert("Delete \"\(torrent.name)\"?", isPresented: $showDeleteConfirm) {
             Button("Delete Torrent Only", role: .destructive) {
-                activeServer.start(.delete(files: false), on: torrent, in: session)
+                activeServer.start(.delete(files: false), on: [torrent], in: session)
                 dismiss()
             }
             Button("Delete With Files", role: .destructive) {
-                activeServer.start(.delete(files: true), on: torrent, in: session)
+                activeServer.start(.delete(files: true), on: [torrent], in: session)
                 dismiss()
             }
             Button("Cancel", role: .cancel) {}
@@ -90,7 +90,7 @@ struct TorrentDetailView: View {
             MoveTorrentView(torrent: torrent, session: session, activeServer: activeServer) {}
         }
         .sheet(isPresented: $showCategorySheet) {
-            SetCategoryView(torrent: torrent, session: session, activeServer: activeServer) {}
+            SetCategoryView(torrents: [torrent], session: session, activeServer: activeServer) {}
         }
         .sheet(isPresented: $showTagsSheet) {
             SetTagsView(torrent: torrent, session: session, activeServer: activeServer) {}
@@ -111,7 +111,7 @@ struct TorrentDetailView: View {
                 }
                 Spacer(minLength: 0)
                 PauseResumeButton(torrent: torrent, isPending: isPending) { action in
-                    activeServer.start(action, on: torrent, in: session)
+                    activeServer.start(action, on: [torrent], in: session)
                 }
             }
 
@@ -164,7 +164,7 @@ struct TorrentDetailView: View {
     }
 
     private func setPriority(_ priority: FilePriority, _ indexes: [Int]) {
-        activeServer.start(.setFilePriority(priority, indexes: indexes), on: torrent, in: session)
+        activeServer.start(.setFilePriority(priority, indexes: indexes), on: [torrent], in: session)
     }
 
     // MARK: - Organization

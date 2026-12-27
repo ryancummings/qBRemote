@@ -34,7 +34,7 @@ struct LiveServerTests {
         #expect(added.category == "Live Test")
         #expect(added.tagSet == ["live", "test"])
         #expect(try await session.run(.torrentFiles(hash: hash)).isEmpty)
-        for operation in TorrentAction.setCategory("Live \(UUID())").operations(for: hash) {
+        for operation in TorrentAction.setCategory("Live \(UUID())").operations(for: [hash]) {
             try await session.run(operation)
         }
         try await session.run(.resumeTorrents(hashes: [hash]))

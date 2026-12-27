@@ -1,6 +1,6 @@
 import Foundation
 
-/// A change to one torrent on the active server.
+/// A change to one or more torrents on the active server.
 enum TorrentAction: Equatable {
     case pause
     case resume
@@ -11,8 +11,7 @@ enum TorrentAction: Equatable {
     case setFilePriority(FilePriority, indexes: [Int])
 
     /// Each operation is one API call. They run in order and stop at the first failure.
-    func operations(for hash: String) -> [QBOperation<Void>] {
-        let hashes = [hash]
+    func operations(for hashes: [String]) -> [QBOperation<Void>] {
         switch self {
         case .pause:                     return [.pauseTorrents(hashes: hashes)]
         case .resume:                    return [.resumeTorrents(hashes: hashes)]
@@ -26,7 +25,7 @@ enum TorrentAction: Equatable {
             return (added.isEmpty ? [] : [.addTorrentTags(hashes: hashes, tags: added)])
                 + (removed.isEmpty ? [] : [.removeTorrentTags(hashes: hashes, tags: removed)])
         case .setFilePriority(let priority, let indexes):
-            return indexes.isEmpty ? [] : [.setFilePriority(hash: hash, indexes: indexes, priority: priority)]
+            return indexes.isEmpty ? [] : hashes.map { .setFilePriority(hash: $0, indexes: indexes, priority: priority) }
         }
     }
 

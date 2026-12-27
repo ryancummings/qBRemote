@@ -201,6 +201,35 @@ final class qbremoteUITests: XCTestCase {
     }
     
     @MainActor
+    func testBulkAndSwipeActions() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-isUITest", "YES", "-isDemoMode", "NO"]
+        app.launch()
+
+        // Select two torrents and delete them
+        let select = app.buttons["select_torrents_button"]
+        XCTAssertTrue(select.waitForExistence(timeout: 5.0))
+        select.tap()
+        let ubuntu = app.staticTexts["torrent_name_Ubuntu 24.04 Desktop amd64.iso"]
+        let bunny = app.staticTexts["torrent_name_Big Buck Bunny 1080p"]
+        XCTAssertTrue(ubuntu.waitForExistence(timeout: 5.0))
+        ubuntu.tap()
+        bunny.tap()
+        XCTAssertTrue(app.staticTexts["2 Selected"].waitForExistence(timeout: 2.0))
+        app.buttons["bulk_delete_button"].tap()
+        app.alerts.buttons["Delete Torrents Only"].tap()
+        XCTAssertTrue(ubuntu.waitForNonExistence(timeout: 5.0))
+        XCTAssertFalse(bunny.exists)
+
+        // Swipe to delete asks first
+        let debian = app.staticTexts["torrent_name_Debian 12.5.0 netinst"]
+        debian.swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(debian.exists)
+    }
+
+    @MainActor
     func testAddServerFlow() throws {
         let app = XCUIApplication()
         app.launchArguments.append("-isUITest")

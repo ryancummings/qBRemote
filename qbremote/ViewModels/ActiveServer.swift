@@ -29,7 +29,7 @@ final class ActiveServer {
     private(set) var pendingHashes: Set<String> = []
     /// The last failed torrent action. A successful refresh does not clear it.
     private(set) var actionError: String?
-    private var actionErrorHash: String?
+    private var actionErrorHashes: Set<String> = []
 
     var connectionStatus: ConnectionStatus {
         if let serverSession { return serverSession.connectionStatus }
@@ -219,48 +219,50 @@ final class ActiveServer {
     // Each action takes the session that its torrent came from. A torrent hash can exist on
     // two servers, so an action never runs on a server that the app switched to later.
 
-    /// Starts an action from the detail screen, which closes. A failure appears in `actionError`.
-    func start(_ action: TorrentAction, on torrent: Torrent, in session: QBServerSession?) {
+    /// Starts an action that no sheet waits for. A failure appears in `actionError`.
+    func start(_ action: TorrentAction, on torrents: [Torrent], in session: QBServerSession?) {
+        guard let first = torrents.first else { return }
+        let subject = torrents.count == 1 ? "\"\(first.name)\"" : "\(torrents.count) torrents"
         Task {
             do {
-                try await perform(action, on: torrent.hash, in: session)
+                try await perform(action, on: torrents.map(\.hash), in: session)
             } catch is CancellationError {
                 return
             } catch {
                 // After a rejected login, `error` already explains why the list stopped.
                 guard serverSession === session, session?.isLoginRejected != true else { return }
-                actionErrorHash = torrent.hash
-                actionError = "Could not \(action.verb) \"\(torrent.name)\". \(error.localizedDescription)"
+                actionErrorHashes = Set(torrents.map(\.hash))
+                actionError = "Could not \(action.verb) \(subject). \(error.localizedDescription)"
             }
         }
     }
 
     /// Runs an action and returns when the server has answered. The list then refreshes,
-    /// and the torrent stays pending until that refresh ends.
-    func perform(_ action: TorrentAction, on hash: String, in session: QBServerSession?) async throws {
+    /// and the torrents stay pending until that refresh ends.
+    func perform(_ action: TorrentAction, on hashes: [String], in session: QBServerSession?) async throws {
         guard let session else { throw TorrentActionError.noServer }
         guard session === serverSession else { throw TorrentActionError.serverChanged }
-        if actionErrorHash == hash { dismissActionError() }
-        pendingHashes.insert(hash)
+        if !actionErrorHashes.isDisjoint(with: hashes) { dismissActionError() }
+        pendingHashes.formUnion(hashes)
         // After a failure too, because the server may have applied part of the action.
-        defer { refreshPending(hash, in: session) }
-        for operation in action.operations(for: hash) {
+        defer { refreshPending(hashes, in: session) }
+        for operation in action.operations(for: hashes) {
             try await session.run(operation)
         }
     }
 
-    private func refreshPending(_ hash: String, in session: QBServerSession) {
+    private func refreshPending(_ hashes: [String], in session: QBServerSession) {
         Task {
             guard serverSession === session else { return }
             await refreshAutomatically()
             // `follow` clears the pending torrents of the previous server.
-            if serverSession === session { pendingHashes.remove(hash) }
+            if serverSession === session { pendingHashes.subtract(hashes) }
         }
     }
 
     func dismissActionError() {
         actionError = nil
-        actionErrorHash = nil
+        actionErrorHashes = []
     }
 }
 

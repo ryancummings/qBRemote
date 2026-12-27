@@ -14,7 +14,7 @@ struct SetTagsView: View {
     init(torrent: Torrent, session: QBServerSession?, activeServer: ActiveServer, onSuccess: @escaping () -> Void) {
         self.onSuccess = onSuccess
         self._edit = State(initialValue: TagEdit(tags: torrent.tagSet))
-        self._editor = State(initialValue: TorrentEditor(activeServer: activeServer, session: session, torrentHash: torrent.hash))
+        self._editor = State(initialValue: TorrentEditor(activeServer: activeServer, session: session, hashes: [torrent.hash]))
     }
 
     private var isNewTagEmpty: Bool {
