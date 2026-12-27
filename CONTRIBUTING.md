@@ -53,13 +53,13 @@ The gate records nothing and exits with status 1 when it cannot judge the commit
 Only one gate run tests at a time, and it waits while another `xcodebuild` or `fastlane` run is active on the same Mac.
 
 The gate does not run the visual tests.
-Their reference images were recorded on the iOS 26.5 runtime, so a comparison on another runtime does not show whether the interface changed.
+Their reference images were recorded on the iOS 27.2 runtime, so a comparison on another runtime does not show whether the interface changed.
 They also need an iPhone and an iPad simulator and the `America/New_York` time zone.
 Run `fastlane snapshot_tests` yourself for interface changes, as the table below requires.
 
 ### Visual tests
 
-Install the iOS 26.5 simulator runtime in Xcode before running visual tests.
+Install the iOS 27.2 simulator runtime in Xcode before running visual tests.
 Use the `America/New_York` time zone on the Mac that runs them.
 The date rows use the simulator's time zone. The lane does not set it for you.
 

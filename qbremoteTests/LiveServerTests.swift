@@ -22,7 +22,8 @@ struct LiveServerTests {
         let session = try QBServerSession(
             profile: profile, service: QBittorrentAPIService(baseURL: url), credentials: credentials
         )
-        #expect(try await session.run(.torrents()).isEmpty)
+        // Stop here on a server that is in use.
+        try #require(try await session.run(.torrents()).isEmpty)
         #expect(credentials.cookies[profile.id]?.isEmpty == false)
 
         let hash = "0123456789abcdef0123456789abcdef01234567"
@@ -40,7 +41,10 @@ struct LiveServerTests {
         try await session.run(.resumeTorrents(hashes: [hash]))
         _ = try await poll(session) { $0.first?.state.isPaused == false }
 
-        await #expect(throws: QBError.self) { try await session.run(.addTorrentByURL(magnet, options: AddTorrentOptions())) }
+        do {
+            try await session.run(.addTorrentByURL(magnet, options: AddTorrentOptions()))
+            Issue.record("The server accepted the same torrent twice")
+        } catch QBError.torrentNotAdded {}
         #expect(session.connectionStatus == .connected)
 
         try await session.run(.pauseTorrents(hashes: [hash]))

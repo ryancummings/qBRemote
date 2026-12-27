@@ -7,8 +7,8 @@ ENV["FASTLANE_XCODEBUILD_SETTINGS_RETRIES"] ||= "2"
 
 default_platform(:ios)
 
-SNAPSHOT_RUNTIME = "26.5"
-SNAPSHOT_RUNTIME_ID = "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+SNAPSHOT_RUNTIME = "27.2"
+SNAPSHOT_RUNTIME_ID = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 SNAPSHOT_DEVICES = {
   "qbremote-VisualTests-17Pro" => "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
   "qbremote-VisualTests-iPadPro13" => "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-16GB"

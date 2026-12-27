@@ -10,8 +10,10 @@ struct ActiveServerTests {
 
     // MARK: - Refresh
 
-    @Test("A refresh restores authentication and publishes torrents and statistics")
-    func refresh() async throws {
+    @Test("The first refresh works with an expired cookie", arguments: [
+        (200, "Ok.", "SID=fresh"), (204, "", "QBT_SID_8080=fresh")
+    ])
+    func refresh(status: Int, body: String, cookie: String) async throws {
         let profile = ServerProfile(host: "localhost")
         let credentials = MemorySessionCredentials()
         credentials.passwords[profile.id] = "test-password"
@@ -20,9 +22,9 @@ struct ActiveServerTests {
         let transport = SessionTransport { request in
             if request.url?.path == "/api/v2/auth/login" {
                 logins += 1
-                return (200, "Ok.", ["Set-Cookie": "SID=fresh; Path=/"])
+                return (status, body, ["Set-Cookie": "\(cookie); Path=/"])
             }
-            guard request.value(forHTTPHeaderField: "Cookie") == "SID=fresh" else { return (403, "", [:]) }
+            guard request.value(forHTTPHeaderField: "Cookie") == cookie else { return (403, "", [:]) }
             return reply(to: request)
         }
         let server = makeServer(transport, credentials)
