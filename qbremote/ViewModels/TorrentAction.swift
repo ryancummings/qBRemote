@@ -18,7 +18,10 @@ enum TorrentAction: Equatable {
         case .resume:                    return [.resumeTorrents(hashes: hashes)]
         case .delete(let files):         return [.deleteTorrents(hashes: hashes, deleteFiles: files)]
         case .move(let location):        return [.setTorrentLocation(hashes: hashes, location: location)]
-        case .setCategory(let category): return [.setTorrentCategory(hashes: hashes, category: category)]
+        case .setCategory(let category):
+            // The server refuses a category that does not exist.
+            return (category.isEmpty ? [] : [.createCategory(category)])
+                + [.setTorrentCategory(hashes: hashes, category: category)]
         case .changeTags(let added, let removed):
             return (added.isEmpty ? [] : [.addTorrentTags(hashes: hashes, tags: added)])
                 + (removed.isEmpty ? [] : [.removeTorrentTags(hashes: hashes, tags: removed)])

@@ -58,6 +58,20 @@ struct TorrentOrganizationSessionTests {
         #expect(bodies.contains("hashes=hash&tags=old") == (retryStatus == 200))
     }
 
+    @Test("Setting a category creates it first, also when it exists", arguments: [200, 409])
+    func newCategory(createStatus: Int) async {
+        let transport = SessionTransport { request in
+            (request.url?.lastPathComponent == "createCategory" ? createStatus : 200, "[]", [:])
+        }
+        let server = activeServer(transport: transport)
+        let editor = TorrentEditor(activeServer: server, session: server.serverSession, torrentHash: "hash")
+        await editor.submit(.setCategory("New One"))
+        #expect(editor.state == .success)
+        let changes = transport.requests.filter { $0.httpMethod == "POST" }
+        #expect(changes.map { $0.url?.lastPathComponent } == ["createCategory", "setCategory"])
+        #expect(changes.first?.httpBody == Data("category=New%20One&savePath=".utf8))
+    }
+
     @Test("Unchanged tags send no request")
     func unchangedTags() {
         var edit = TagEdit(tags: ["kept"])

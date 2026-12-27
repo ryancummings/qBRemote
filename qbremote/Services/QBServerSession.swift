@@ -81,6 +81,10 @@ extension QBOperation where Value == Void {
         Self { try await $0.setTorrentCategory(hashes: hashes, category: category) }
     }
 
+    static func createCategory(_ category: String) -> Self {
+        Self { try await $0.createCategory(category) }
+    }
+
     static func addTorrentTags(hashes: [String], tags: [String]) -> Self {
         Self { try await $0.addTorrentTags(hashes: hashes, tags: tags) }
     }
@@ -95,12 +99,12 @@ extension QBOperation where Value == Void {
 }
 
 extension QBOperation where Value == Void {
-    static func addTorrentByURL(_ url: String, savePath: String) -> Self {
-        Self { try await $0.addTorrentByURL(url, savePath: savePath) }
+    static func addTorrentByURL(_ url: String, options: AddTorrentOptions) -> Self {
+        Self { try await $0.addTorrentByURL(url, options: options) }
     }
 
-    static func addTorrentByData(_ data: Data, filename: String, savePath: String) -> Self {
-        Self { try await $0.addTorrentByData(data, filename: filename, savePath: savePath) }
+    static func addTorrentByData(_ data: Data, filename: String, options: AddTorrentOptions) -> Self {
+        Self { try await $0.addTorrentByData(data, filename: filename, options: options) }
     }
 }
 

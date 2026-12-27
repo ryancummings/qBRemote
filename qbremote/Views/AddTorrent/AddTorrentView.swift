@@ -93,6 +93,21 @@ struct AddTorrentView: View {
                 }
             }
 
+            // MARK: Options
+            Section {
+                categoryRow
+                tagsRow
+                newTagRow
+                Toggle(isOn: $viewModel.startsPaused) {
+                    Label("Start Paused", systemImage: "pause.circle")
+                }
+                .accessibilityIdentifier("start_paused_toggle")
+            } header: {
+                Text("Options")
+            } footer: {
+                Text("Start paused to choose the files before the download begins.")
+            }
+
             // MARK: Save Path
             Section {
                 TextField("Save Path (e.g., /downloads)", text: $viewModel.savePath)
@@ -101,7 +116,7 @@ struct AddTorrentView: View {
                     .submitLabel(.done)
                 
                 SuggestionRows(suggestions: TorrentSuggestions.ranked(
-                    viewModel.savePathSuggestions, matching: viewModel.savePath
+                    viewModel.suggestions.savePaths, matching: viewModel.savePath
                 )) { viewModel.savePath = $0 }
             } footer: {
                 Text("Leave blank to use the server's default download location.")
@@ -111,9 +126,66 @@ struct AddTorrentView: View {
             if let session {
                 viewModel.configure(session: session, initialURL: initialURL)
                 Task {
-                    await viewModel.loadSavePathSuggestions()
+                    await viewModel.loadSuggestions()
                 }
             }
+        }
+    }
+
+    // MARK: - Option Rows
+
+    private var categoryRow: some View {
+        HStack {
+            Label("Category", systemImage: "square.grid.2x2")
+            TextField("None", text: $viewModel.category)
+                .multilineTextAlignment(.trailing)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .accessibilityIdentifier("add_category_field")
+            if !viewModel.suggestions.categories.isEmpty {
+                Menu("Choose Category", systemImage: "chevron.up.chevron.down") {
+                    Button("None") { viewModel.category = "" }
+                    ForEach(viewModel.suggestions.categories, id: \.self) { category in
+                        Button(category) { viewModel.category = category }
+                    }
+                }
+                .labelStyle(.iconOnly)
+            }
+        }
+    }
+
+    private var tagsRow: some View {
+        HStack {
+            Label("Tags", systemImage: "tag")
+            Spacer()
+            Text(viewModel.tagEdit.tags.isEmpty ? "None" : viewModel.tagEdit.tags.sorted().joined(separator: ", "))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+            if !viewModel.knownTags.isEmpty {
+                Menu("Choose Tags", systemImage: "chevron.up.chevron.down") {
+                    ForEach(viewModel.knownTags, id: \.self) { tag in
+                        Toggle(tag, isOn: Binding(
+                            get: { viewModel.tagEdit.tags.contains(tag) },
+                            set: { _ in viewModel.toggleTag(tag) }
+                        ))
+                    }
+                }
+                .menuActionDismissBehavior(.disabled)
+                .labelStyle(.iconOnly)
+            }
+        }
+    }
+
+    private var newTagRow: some View {
+        HStack {
+            TextField("New Tag", text: $viewModel.newTag)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .onSubmit { viewModel.addNewTag() }
+            Button("Add Tag", systemImage: "plus.circle.fill") { viewModel.addNewTag() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .disabled(viewModel.newTag.trimmingCharacters(in: .whitespaces).isEmpty)
         }
     }
 

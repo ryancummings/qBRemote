@@ -96,8 +96,8 @@ struct QBittorrentAPIServiceTests {
         let service = makeService(transport: makeTransport(statusCode: status, data: Data(body.utf8)))
 
         for add in [
-            { try await service.addTorrentByURL("magnet:?xt=urn:btih:abc", savePath: "") },
-            { try await service.addTorrentByData(Data([1]), filename: "a.torrent", savePath: "") }
+            { try await service.addTorrentByURL("magnet:?xt=urn:btih:abc", options: AddTorrentOptions()) },
+            { try await service.addTorrentByData(Data([1]), filename: "a.torrent", options: AddTorrentOptions()) }
         ] as [() async throws -> Void] {
             do {
                 try await add()
@@ -132,12 +132,15 @@ struct QBittorrentAPIServiceTests {
 
         try await service.addTorrentByURL(
             "magnet:?xt=urn:btih:abc&dn=Some File",
-            savePath: "/media/TV & Film"
+            options: AddTorrentOptions(
+                savePath: "/media/TV & Film", category: "TV & Film", tags: ["new", "hd"], startsPaused: true
+            )
         )
 
         let request = try #require(transport.requests.first)
         #expect(String(data: try #require(request.httpBody), encoding: .utf8) ==
-                "urls=magnet%3A%3Fxt%3Durn%3Abtih%3Aabc%26dn%3DSome%20File&savepath=%2Fmedia%2FTV%20%26%20Film")
+                "urls=magnet%3A%3Fxt%3Durn%3Abtih%3Aabc%26dn%3DSome%20File&savepath=%2Fmedia%2FTV%20%26%20Film"
+                + "&category=TV%20%26%20Film&tags=new%2Chd&stopped=true")
     }
 
     @Test("Torrent data uses a multipart upload")
@@ -150,7 +153,7 @@ struct QBittorrentAPIServiceTests {
         try await service.addTorrentByData(
             torrentData,
             filename: "sample.torrent",
-            savePath: "/downloads"
+            options: AddTorrentOptions(savePath: "/downloads", category: "TV", tags: ["new"], startsPaused: true)
         )
 
         let request = try #require(transport.requests.first)
@@ -163,6 +166,9 @@ struct QBittorrentAPIServiceTests {
         #expect(bodyText.contains("name=\"torrents\"; filename=\"sample.torrent\""))
         #expect(bodyText.contains("Content-Type: application/x-bittorrent"))
         #expect(bodyText.contains("name=\"savepath\"\r\n\r\n/downloads\r\n"))
+        #expect(bodyText.contains("name=\"category\"\r\n\r\nTV\r\n"))
+        #expect(bodyText.contains("name=\"tags\"\r\n\r\nnew\r\n"))
+        #expect(bodyText.contains("name=\"stopped\"\r\n\r\ntrue\r\n"))
         #expect(bodyText.hasSuffix("--\(boundary)--\r\n"))
     }
 

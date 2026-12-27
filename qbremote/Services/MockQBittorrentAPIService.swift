@@ -177,38 +177,32 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
         if let uh = preferences.use_https { mockPreferences.use_https = uh }
     }
     
-    func addTorrentByURL(_ magnetOrURL: String, savePath: String) async throws {
-        if let requestError { throw requestError }
-        let newTorrent = Torrent(
-            hash: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
-            name: URL(string: magnetOrURL)?.lastPathComponent ?? "New Torrent from URL",
-            state: .downloading,
-            progress: 0.0,
-            downloadSpeed: 100_000,
-            size: 10_000_000,
-            savePath: savePath.isEmpty ? "/downloads" : savePath,
-            category: "",
-            eta: 3600
-        )
-        mockTorrents.append(newTorrent)
+    func addTorrentByURL(_ magnetOrURL: String, options: AddTorrentOptions) async throws {
+        try await add(name: URL(string: magnetOrURL)?.lastPathComponent ?? "New Torrent from URL", options: options)
     }
-    
-    func addTorrentByData(_ data: Data, filename: String, savePath: String) async throws {
-        if let requestError { throw requestError }
-        let newTorrent = Torrent(
-            hash: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
-            name: filename.isEmpty ? "Uploaded Torrent" : filename,
-            state: .downloading,
-            progress: 0.0,
-            downloadSpeed: 100_000,
-            size: 10_000_000,
-            savePath: savePath.isEmpty ? "/downloads" : savePath,
-            category: "",
-            eta: 3600
-        )
-        mockTorrents.append(newTorrent)
+
+    func addTorrentByData(_ data: Data, filename: String, options: AddTorrentOptions) async throws {
+        try await add(name: filename.isEmpty ? "Uploaded Torrent" : filename, options: options)
     }
-    
+
+    private func add(name: String, options: AddTorrentOptions) async throws {
+        if let requestError { throw requestError }
+        mockTorrents.append(Torrent(
+            hash: UUID().uuidString.replacingOccurrences(of: "-", with: ""),
+            name: name,
+            state: options.startsPaused ? .stoppedDL : .downloading,
+            progress: 0.0,
+            downloadSpeed: options.startsPaused ? 0 : 100_000,
+            size: 10_000_000,
+            savePath: options.savePath.isEmpty ? "/downloads" : options.savePath,
+            category: options.category,
+            tags: options.tags.joined(separator: ","),
+            eta: options.startsPaused ? 8_640_000 : 3600
+        ))
+        if !options.category.isEmpty { try await createCategory(options.category) }
+        for tag in options.tags where !mockTags.contains(tag) { mockTags.append(tag) }
+    }
+
     func pauseTorrents(hashes: [String]) async throws {
         if let requestError { throw requestError }
         for i in 0..<mockTorrents.count {
@@ -256,15 +250,19 @@ final class MockQBittorrentAPIService: QBSessionAdapter {
     
     func setTorrentCategory(hashes: [String], category: String) async throws {
         if let requestError { throw requestError }
+        guard category.isEmpty || mockCategories[category] != nil else { throw QBError.requestFailed(409) }
         for i in 0..<mockTorrents.count {
             if hashes.contains(mockTorrents[i].hash) {
                 mockTorrents[i].category = category
             }
         }
         
-        if !category.isEmpty && mockCategories[category] == nil {
-            mockCategories[category] = QBittorrentAPIService.TorrentCategory(name: category, savePath: "/downloads/\(category.lowercased())")
-        }
+    }
+
+    func createCategory(_ category: String) async throws {
+        if let requestError { throw requestError }
+        guard mockCategories[category] == nil else { return }
+        mockCategories[category] = QBittorrentAPIService.TorrentCategory(name: category, savePath: "/downloads/\(category.lowercased())")
     }
     
     func getTorrentTags() async throws -> [String] {

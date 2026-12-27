@@ -27,11 +27,20 @@ struct LiveServerTests {
 
         let hash = "0123456789abcdef0123456789abcdef01234567"
         let magnet = "magnet:?xt=urn:btih:\(hash)&dn=live-test"
-        try await session.run(.addTorrentByURL(magnet, savePath: ""))
+        let options = AddTorrentOptions(category: "Live Test", tags: ["live", "test"], startsPaused: true)
+        try await session.run(.addTorrentByURL(magnet, options: options))
         let added = try #require(try await poll(session) { $0.contains { $0.hash == hash } }.first)
-        #expect(added.state != .unknown)
+        #expect(added.state.isPaused)
+        #expect(added.category == "Live Test")
+        #expect(added.tagSet == ["live", "test"])
+        #expect(try await session.run(.torrentFiles(hash: hash)).isEmpty)
+        for operation in TorrentAction.setCategory("Live \(UUID())").operations(for: hash) {
+            try await session.run(operation)
+        }
+        try await session.run(.resumeTorrents(hashes: [hash]))
+        _ = try await poll(session) { $0.first?.state.isPaused == false }
 
-        await #expect(throws: QBError.self) { try await session.run(.addTorrentByURL(magnet, savePath: "")) }
+        await #expect(throws: QBError.self) { try await session.run(.addTorrentByURL(magnet, options: AddTorrentOptions())) }
         #expect(session.connectionStatus == .connected)
 
         try await session.run(.pauseTorrents(hashes: [hash]))
