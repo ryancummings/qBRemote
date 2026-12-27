@@ -15,7 +15,7 @@ final class TorrentFiles {
     private var isLoading = false
     private var needsReload = false
     /// The server refused the last request, even after a login. Automatic reloads then stop,
-    /// because each one would send the password again.
+    /// because each one would send the password again. The session itself records a refused login.
     private var isRefused = false
 
     init(session: QBServerSession?, torrentHash: String) {
@@ -45,8 +45,8 @@ final class TorrentFiles {
         } catch {
             self.error = error.localizedDescription
             switch error as? QBError {
-            case .unauthorized, .forbidden, .loginFailed: isRefused = true
-            default:                                     break
+            case .unauthorized, .forbidden: isRefused = true
+            default:                       break
             }
         }
     }
