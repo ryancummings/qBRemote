@@ -44,11 +44,15 @@ final class ActiveServer {
     private var pollingTask: Task<Void, Never>?
     private var pollsAutomatically = true
     private var isAppActive = true
-    /// Lets automatic refreshes try a rejected login once more. A retry or an app reopen sets it.
-    /// Without it, polling waits, because repeated bad logins can make qBittorrent ban the IP address.
-    private var mayRetryLogin: Bool { retryRequests > usedRetryRequests }
-    private var retryRequests = 0
-    private var usedRetryRequests = 0
+    /// The number of the newest login when a retry or an app reopen last allowed one more.
+    /// The rejection of any later login uses up that permission, whichever workflow started it.
+    private var retryGrantedAtLogin: Int?
+    /// Lets automatic refreshes try a rejected login once more. Without it, polling waits,
+    /// because repeated bad logins can make qBittorrent ban the IP address.
+    private var mayRetryLogin: Bool {
+        guard let retryGrantedAtLogin, let serverSession else { return false }
+        return serverSession.lastRejectedLogin <= retryGrantedAtLogin
+    }
     private var wasInBackground = false
     /// The last refresh stayed forbidden after a good login. Polling then waits like after a
     /// rejected login, because each poll would send the password again.
@@ -91,7 +95,7 @@ final class ActiveServer {
         name = profile?.displayName ?? ""
         url = profile?.baseURL?.absoluteString ?? ""
         serverSession = nil
-        usedRetryRequests = retryRequests
+        retryGrantedAtLogin = nil
         isRefreshForbidden = false
         browsing.torrents = []
         stats = nil
@@ -115,7 +119,7 @@ final class ActiveServer {
 
     /// Refreshes now and resumes polling, including after a rejected login.
     func retry() {
-        retryRequests += 1
+        retryGrantedAtLogin = serverSession?.authenticationGeneration
         startPolling()
     }
 
@@ -125,7 +129,7 @@ final class ActiveServer {
             isAppActive = true
             // Reopening the app counts as a retry. It is not granted earlier, because the refresh
             // after a torrent action can still run in the background and would use it up.
-            if wasInBackground { retryRequests += 1 }
+            if wasInBackground { retryGrantedAtLogin = serverSession?.authenticationGeneration }
             wasInBackground = false
             startPolling()
         case .inactive:
@@ -167,16 +171,11 @@ final class ActiveServer {
             if error == nil, case .error(let message) = session.connectionStatus { error = message }
             return
         }
-        let logins = session.authenticationGeneration
-        // A retry requested during this refresh, such as by an app reopen, is for the next one.
-        let requests = retryRequests
+        let grant = retryGrantedAtLogin
         let isAccepted = await refresh()
         // After a network failure the server has not judged the login yet, so the retry stays open.
-        // The same goes for a refresh that only shared a login that started before it.
-        // A cancelled refresh can still have had its login rejected.
-        if serverSession === session, isAccepted || session.lastRejectedLogin > logins {
-            usedRetryRequests = max(usedRetryRequests, requests)
-        }
+        // A retry granted during this refresh, such as by an app reopen, is for the next one.
+        if serverSession === session, isAccepted, retryGrantedAtLogin == grant { retryGrantedAtLogin = nil }
     }
 
     /// Refreshes now, even after a rejected login. Use this for a request from the user.

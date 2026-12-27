@@ -333,6 +333,43 @@ struct ActiveServerTests {
         #expect(logins == 2)
     }
 
+    @Test("A login that another workflow starts after the reopen uses up the retry when it is rejected")
+    func sharedLoginAfterReopen() async throws {
+        let loginStarted = SessionGate()
+        let finishLogin = SessionGate()
+        let profile = fastProfile()
+        let credentials = MemorySessionCredentials()
+        credentials.cookies[profile.id] = "saved"
+        credentials.passwords[profile.id] = "wrong"
+        let transport = SessionTransport { request in reply(to: request) }
+        let server = makeServer(transport, credentials)
+        server.follow(profile)
+        try await eventually { server.lastUpdated != nil }
+
+        server.scenePhaseChanged(to: .background)
+        var logins = 0
+        transport.handler = { request in
+            if request.url?.lastPathComponent == "login" {
+                logins += 1
+                loginStarted.open()
+                await finishLogin.wait()
+                return (200, "Fails.", [:])
+            }
+            if request.url?.path == "/api/v2/torrents/info", logins == 0 { throw URLError(.timedOut) }
+            return (403, "", [:])
+        }
+        server.scenePhaseChanged(to: .active)
+        try await eventually { server.error != nil }
+        let suggestion = Task { await server.serverSession?.runUnlessRejected(.defaultSavePath) }
+        await loginStarted.wait()
+        // Let the next poll join that login.
+        try await Task.sleep(for: .milliseconds(50))
+        finishLogin.open()
+        _ = await suggestion.value
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(logins == 1)
+    }
+
     @Test("A login that another workflow finds rejected also stops polling")
     func rejectedLoginInSheet() async throws {
         let profile = ServerProfile(host: "localhost", pollingInterval: 0.2)
