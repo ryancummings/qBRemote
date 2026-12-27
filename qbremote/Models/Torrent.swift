@@ -17,6 +17,12 @@ nonisolated enum TorrentState: String, Decodable {
     case pausedUP            = "pausedUP"
     case stoppedDL           = "stoppedDL"
     case stoppedUP           = "stoppedUP"
+    case queuedDL
+    case queuedUP
+    case forcedDL
+    case forcedUP
+    case metaDL
+    case forcedMetaDL
     case checkingDL          = "checkingDL"
     case checkingUP          = "checkingUP"
     case checkingResumeData  = "checkingResumeData"
@@ -32,9 +38,11 @@ nonisolated enum TorrentState: String, Decodable {
 
     var displayName: String {
         switch self {
-        case .downloading:                                       return "Downloading"
+        case .downloading, .forcedDL:                            return "Downloading"
+        case .metaDL, .forcedMetaDL:                             return "Fetching Metadata"
+        case .queuedDL, .queuedUP:                               return "Queued"
         case .stalledDL, .stalledUP:                             return "Stalled"
-        case .uploading:                                         return "Seeding"
+        case .uploading, .forcedUP:                              return "Seeding"
         case .pausedDL, .stoppedDL, .pausedUP, .stoppedUP:       return "Paused"
         case .checkingDL, .checkingUP, .checkingResumeData:      return "Checking"
         case .moving:                                            return "Moving"
@@ -46,8 +54,8 @@ nonisolated enum TorrentState: String, Decodable {
 
     var color: Color {
         switch self {
-        case .downloading, .stalledDL:                           return .blue
-        case .uploading, .stalledUP:                             return .green
+        case .downloading, .stalledDL, .queuedDL, .forcedDL, .metaDL, .forcedMetaDL: return .blue
+        case .uploading, .stalledUP, .queuedUP, .forcedUP:       return .green
         case .pausedDL, .pausedUP, .stoppedDL, .stoppedUP:     return .secondary
         case .checkingDL, .checkingUP, .checkingResumeData, .moving: return .orange
         case .missingFiles, .error:                              return .red
@@ -57,8 +65,8 @@ nonisolated enum TorrentState: String, Decodable {
 
     var icon: String {
         switch self {
-        case .downloading, .stalledDL:                           return "arrow.down.circle.fill"
-        case .uploading, .stalledUP:                             return "arrow.up.circle.fill"
+        case .downloading, .stalledDL, .queuedDL, .forcedDL, .metaDL, .forcedMetaDL: return "arrow.down.circle.fill"
+        case .uploading, .stalledUP, .queuedUP, .forcedUP:       return "arrow.up.circle.fill"
         case .pausedDL, .pausedUP, .stoppedDL, .stoppedUP:     return "pause.circle.fill"
         case .checkingDL, .checkingUP, .checkingResumeData:     return "magnifyingglass.circle.fill"
         case .moving:                                            return "arrow.right.circle.fill"
@@ -71,8 +79,8 @@ nonisolated enum TorrentState: String, Decodable {
 
     var filter: TorrentFilter {
         switch self {
-        case .downloading, .stalledDL:                           return .downloading
-        case .uploading, .stalledUP:                             return .seeding
+        case .downloading, .stalledDL, .queuedDL, .forcedDL, .metaDL, .forcedMetaDL: return .downloading
+        case .uploading, .stalledUP, .queuedUP, .forcedUP:       return .seeding
         case .pausedDL, .pausedUP, .stoppedDL, .stoppedUP:     return .paused
         case .checkingDL, .checkingUP, .checkingResumeData, .moving: return .checking
         default:                                                 return .all

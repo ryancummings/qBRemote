@@ -304,7 +304,7 @@ final class QBServerSession {
         guard let error = error as? QBError else { return true }
         switch error {
         case .unauthorized, .forbidden, .loginFailed, .networkError, .invalidURL: return true
-        case .decodingFailed, .requestFailed:                                  return false
+        case .decodingFailed, .requestFailed, .torrentNotAdded, .invalidTorrentFile: return false
         }
     }
 }

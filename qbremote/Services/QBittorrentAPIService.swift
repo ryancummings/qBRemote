@@ -12,6 +12,8 @@ enum QBError: LocalizedError {
     case unauthorized
     case forbidden
     case loginFailed(String)
+    case torrentNotAdded
+    case invalidTorrentFile
     case requestFailed(Int)
     case decodingFailed(String)
     case networkError(Error)
@@ -22,6 +24,8 @@ enum QBError: LocalizedError {
         case .unauthorized:             return "Unauthorized (401). Check credentials or reverse proxy headers."
         case .forbidden:                return "Forbidden (403). Session expired, IP banned, or invalid subnet."
         case .loginFailed(let msg):     return "Login failed: \(msg)"
+        case .torrentNotAdded:          return "The server did not add the torrent. It may already be in the list."
+        case .invalidTorrentFile:       return "The server could not read this torrent file."
         case .requestFailed(let code):  return "Request failed with HTTP \(code)."
         case .decodingFailed(let msg):  return "Failed to parse server response: \(msg)"
         case .networkError(let err):
@@ -49,6 +53,7 @@ final class QBittorrentAPIService: QBSessionAdapter {
     // MARK: - State
 
     private(set) var baseURL: URL
+    /// The value alone for a cookie named `SID`, or `name=value`. See `sessionCookie(in:for:)`.
     private var sessionCookie: String?
 
     private let transport: any QBittorrentTransport
@@ -74,7 +79,7 @@ final class QBittorrentAPIService: QBSessionAdapter {
 
     // MARK: - Auth
 
-    /// Log in and return the SID cookie value (without the "SID=" prefix).
+    /// Logs in and returns the session cookie to save, or an empty string if the server sent none.
     func login(username: String, password: String) async throws -> String {
         let url = baseURL.appending(path: "/api/v2/auth/login")
         var request = URLRequest(url: url)
@@ -89,14 +94,14 @@ final class QBittorrentAPIService: QBSessionAdapter {
         guard let http = response as? HTTPURLResponse else { throw QBError.loginFailed("No HTTP response") }
         if http.statusCode == 401 { throw QBError.loginFailed("Invalid username or password.") }
         if http.statusCode == 403 { throw QBError.loginFailed("IP banned due to failed login attempts") }
-        guard http.statusCode == 200 else { throw QBError.requestFailed(http.statusCode) }
+        // qBittorrent 5.2 and later answer 204 without a body. Earlier versions answer 200.
+        guard http.statusCode == 200 || http.statusCode == 204 else { throw QBError.requestFailed(http.statusCode) }
 
-        // Look for the SID cookie in Set-Cookie header
-        if let raw = http.value(forHTTPHeaderField: "Set-Cookie"),
-           let sid = extractSID(from: raw) {
-            self.sessionCookie = sid
-            return sid
+        if let cookie = Self.sessionCookie(in: http, for: url) {
+            self.sessionCookie = cookie
+            return cookie
         }
+        if http.statusCode == 204 { return "" }
 
         // Fallback: body might be "Ok." or "Fails."
         let body = String(data: data, encoding: .utf8) ?? ""
@@ -179,7 +184,7 @@ final class QBittorrentAPIService: QBSessionAdapter {
     func addTorrentByURL(_ magnetOrURL: String, savePath: String) async throws {
         var body = "urls=\(magnetOrURL.urlEncoded)"
         if !savePath.isEmpty { body += "&savepath=\(savePath.urlEncoded)" }
-        try await postForm(path: "/api/v2/torrents/add", body: body)
+        try await add(formRequest(path: "/api/v2/torrents/add", body: body))
     }
 
     func addTorrentByData(_ data: Data, filename: String, savePath: String) async throws {
@@ -188,7 +193,7 @@ final class QBittorrentAPIService: QBSessionAdapter {
         request.httpMethod = "POST"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.setValue(baseURL.absoluteString, forHTTPHeaderField: "Referer")
-        if let sid = sessionCookie { request.setValue("SID=\(sid)", forHTTPHeaderField: "Cookie") }
+        addSessionCookie(to: &request)
 
         var body = Data()
         // torrent file part
@@ -206,7 +211,19 @@ final class QBittorrentAPIService: QBSessionAdapter {
         body.append("--\(boundary)--\r\n".utf8Data)
         request.httpBody = body
 
-        try await performRequestIgnoringBody(request)
+        try await add(request)
+    }
+
+    /// qBittorrent before 5.2 answers a refused torrent with 200 and "Fails.". Later versions answer 409.
+    private func add(_ request: URLRequest) async throws {
+        do {
+            let (data, _) = try await performRequest(request)
+            if String(data: data, encoding: .utf8) == "Fails." { throw QBError.torrentNotAdded }
+        } catch QBError.requestFailed(409) {
+            throw QBError.torrentNotAdded
+        } catch QBError.requestFailed(415) {
+            throw QBError.invalidTorrentFile
+        }
     }
 
     // MARK: - Torrent Actions
@@ -269,25 +286,29 @@ final class QBittorrentAPIService: QBSessionAdapter {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue(baseURL.absoluteString, forHTTPHeaderField: "Referer")
-        if let sid = sessionCookie { req.setValue("SID=\(sid)", forHTTPHeaderField: "Cookie") }
+        addSessionCookie(to: &req)
         return req
     }
 
     private func postForm(path: String, body: String) async throws {
+        try await performRequestIgnoringBody(formRequest(path: path, body: body))
+    }
+
+    private func formRequest(path: String, body: String) -> URLRequest {
         var request = URLRequest(url: baseURL.appending(path: path))
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue(baseURL.absoluteString, forHTTPHeaderField: "Referer")
-        if let sid = sessionCookie { request.setValue("SID=\(sid)", forHTTPHeaderField: "Cookie") }
+        addSessionCookie(to: &request)
         request.httpBody = body.data(using: .utf8)
-        try await performRequestIgnoringBody(request)
+        return request
     }
 
     private func postEmpty(path: String) async throws {
         var request = URLRequest(url: baseURL.appending(path: path))
         request.httpMethod = "POST"
         request.setValue(baseURL.absoluteString, forHTTPHeaderField: "Referer")
-        if let sid = sessionCookie { request.setValue("SID=\(sid)", forHTTPHeaderField: "Cookie") }
+        addSessionCookie(to: &request)
         try await performRequestIgnoringBody(request)
     }
 
@@ -335,16 +356,24 @@ final class QBittorrentAPIService: QBSessionAdapter {
         }
     }
 
-    private func extractSID(from setCookie: String) -> String? {
-        // Parse "SID=abcdefgh; Path=/"
-        let parts = setCookie.components(separatedBy: ";")
-        for part in parts {
-            let trimmed = part.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("SID=") {
-                return String(trimmed.dropFirst(4))
-            }
+    private func addSessionCookie(to request: inout URLRequest) {
+        guard let sessionCookie else { return }
+        let isNamed = sessionCookie.hasPrefix(Self.portCookiePrefix)
+        request.setValue(isNamed ? sessionCookie : "SID=\(sessionCookie)", forHTTPHeaderField: "Cookie")
+    }
+
+    /// qBittorrent 5.2 and later add the server's own Web UI port to the cookie name. That port can
+    /// differ from the one in the address, so the name is kept with the value.
+    private static let portCookiePrefix = "QBT_SID_"
+
+    /// The session cookie in a login response: the value alone for `SID`, or `name=value`.
+    private static func sessionCookie(in response: HTTPURLResponse, for url: URL) -> String? {
+        guard let header = response.value(forHTTPHeaderField: "Set-Cookie") else { return nil }
+        let cookies = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: url)
+        if let cookie = cookies.first(where: { $0.name.hasPrefix(portCookiePrefix) }) {
+            return "\(cookie.name)=\(cookie.value)"
         }
-        return nil
+        return cookies.first { $0.name == "SID" }?.value
     }
 }
 

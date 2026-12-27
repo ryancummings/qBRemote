@@ -54,8 +54,8 @@ SwiftUI view
 - Run every torrent change through `ActiveServer.start` or `ActiveServer.perform`, so that it marks the torrent as pending, reports the error, and refreshes the list.
 - Keep browsing rules in `TorrentBrowsing`. Preserve search, status, sorting, and tag-match mode when changing servers.
 - Reset category, tags, location, and tracker only on an actual server change or explicit clear. Polling must retain selected values that disappear.
-- Send the `Referer` header and the manual `SID` cookie with authenticated requests.
-- Keep `httpCookieAcceptPolicy` set to `.never` because the app owns cookie storage.
+- Send the `Referer` header and the manual session cookie with authenticated requests.
+- Keep `httpCookieAcceptPolicy` set to `.never` and `httpCookieStorage` set to `nil`, because the app owns cookie storage. The policy alone does not stop the system from storing cookies.
 - Add network failure modes to `QBError` with user-facing descriptions.
 - Put passwords and cookies in `KeychainService`, under the profile UUID.
 - Give every new SwiftData model property a default value.
@@ -68,6 +68,8 @@ Keep these compatibility behaviors:
 
 - The categories endpoint can return `[]` instead of `{}`.
 - Login can return `Ok.` without an `SID` cookie.
+- qBittorrent 5.2 and later answer a login with 204 and a cookie named `QBT_SID_<port>`. The port is the server's own, so keep the name with the value.
+- Before 5.2, a refused torrent gets 200 and `Fails.`. Later versions answer 409.
 - Unsupported or malformed tag responses can return an empty list. Authentication, transport, and cancellation errors must propagate.
 - An explicit 401 or 403 starts one shared login and one retry. A second rejection fails without another retry.
 - A session stops using the saved credentials after its profile's address, username, or certificate rule changes, so that a new password never goes to the old host.
@@ -84,6 +86,7 @@ A maintainer's pull request merges once the `gate` and `agent-review` commit sta
 UI tests use `-isUITest YES` and usually `-isDemoMode YES` for fixed demo data.
 
 Test the real network service with fixed transport responses.
+After a change to login or to a request format, also run `LiveServerTests` against disposable qBittorrent servers, one before 5.2 and one current. Its comments give the settings.
 Inject `MemorySessionCredentials` through the factory for workflow tests.
 
 Seed snapshot view models from `SnapshotFixtures`. Use `MockQBittorrentAPIService(simulate: false)`. Keep suites inside `SnapshotSuite` because tests share UserDefaults and SwiftData containers.
