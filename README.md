@@ -52,7 +52,11 @@ Screenshots show demo data from the repository's visual tests. The App Store ver
 
 - Connect to multiple qBittorrent servers.
 - Add magnet links, torrent URLs, and `.torrent` files.
-- Pause, resume, delete, move, categorize, and tag torrents.
+- Choose which files of a torrent to download, and set their priority.
+- Pause, resume, delete, and categorize torrents, one or several at a time.
+- Move and tag torrents.
+- See transfers in a Home Screen or Lock Screen widget.
+- Get a notification when a download finishes.
 - Search, filter, and sort the torrent list.
 - View transfer rates, progress, tracker details, and peer counts.
 - Change selected qBittorrent server preferences.

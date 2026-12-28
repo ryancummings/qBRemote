@@ -1,0 +1,11 @@
+New:
+- Files: see the files in a torrent, skip the ones you don't want, or change their priority.
+- Add options: choose a category and tags, or start paused, when you add a torrent.
+- Swipe actions, context menus, and actions on several torrents at once.
+- Widget: see your transfers on the Home Screen or Lock Screen.
+- Notifications when downloads finish. Turn them on in Settings. iOS decides how often the app can check in the background.
+
+Fixed:
+- The app now logs in correctly to qBittorrent 5.2 and later.
+- The connection no longer shows as failed when you open the app and the server is available.
+- Server settings: the app saves only the settings that you changed.

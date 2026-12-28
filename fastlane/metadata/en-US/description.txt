@@ -3,11 +3,14 @@ Control your qBittorrent server from your iPhone or iPad. Simple qBittorrent Rem
 Features:
 - Add magnet links, torrent URLs, and .torrent files.
 - Open .torrent files from the Files app.
-- Pause, resume, and delete torrents.
+- Choose which files to download and set their priority.
+- Pause, resume, and delete torrents, one or several at a time.
 - View download and upload speeds, progress, and peer counts.
 - Search, filter, and sort your torrent list.
 - Move torrents to another folder on your server.
 - Organize torrents with categories and tags.
 - Switch between saved servers.
+- See your transfers in a Home Screen or Lock Screen widget.
+- Get a notification when a download finishes.
 
 The app requires a qBittorrent server with the Web UI enabled. Files download to your computer or network storage device, not to your iPhone or iPad.
